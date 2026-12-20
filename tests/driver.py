@@ -43,8 +43,20 @@ def chunks(parts):
     return ":".join(p.hex() for p in parts)
 
 
+def digest(line, alg):
+    """The driver's answer, which must be exactly one whole digest in lowercase hex (96 digits
+    for 384, 128 for 512), before a test compares a truncation of it."""
+    size = {"384": 96, "512": 128}[alg]
+    if len(line) != size or any(c not in "0123456789abcdef" for c in line):
+        raise SystemExit(f"FAIL: the answer {line[:140]!r} is not {size} lowercase hex digits")
+    return line
+
+
 def check(name, lines, wanted, out, labels):
     """Compares answers with wanted ones; prints a summary, exits 1 at any mismatch."""
+    if not len(lines) == len(wanted) == len(out) == len(labels):
+        raise SystemExit(f"FAIL: {len(lines)} requests, {len(wanted)} answers wanted, "
+                         f"{len(out)} given, {len(labels)} labels")
     bad = [(label, line, w, o) for label, line, w, o in zip(labels, lines, wanted, out) if w != o]
     for label, line, w, o in bad[:10]:
         print(f"FAIL {label}: {line[:100]}\n  want {w[:140]}\n  got  {o[:140]}")

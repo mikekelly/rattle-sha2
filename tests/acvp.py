@@ -21,7 +21,7 @@ import random
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from driver import answers, check, chunks, hx, pieces  # noqa: E402
+from driver import answers, check, chunks, digest, hx, pieces  # noqa: E402
 
 DATA = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "testdata", "acvp")
 
@@ -87,9 +87,9 @@ def main():
                 lines.append(f"hmac {alg} {hx(key)} {hx(msg)}")
                 wanted.append(expected[t["tcId"]]["mac"].lower())
                 labels.append(f"HMAC-SHA2-{alg} tcId {t['tcId']} keyLen {g['keyLen']} macLen {g['macLen']}")
-                macs[len(lines) - 1] = g["macLen"] // 4
+                macs[len(lines) - 1] = (alg, g["macLen"] // 4)
     out = answers(binary, lines)
-    out = [o[: macs[i]] if i in macs else o for i, o in enumerate(out)]
+    out = [digest(o, macs[i][0])[: macs[i][1]] if i in macs else o for i, o in enumerate(out)]
     print(f"skipped {bits} AFT tests whose messages are not whole bytes")
     if skipped:
         print(f"skipped {skipped} LDT tests (1 to 8 GiB); run with --ldt for them")

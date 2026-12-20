@@ -20,18 +20,22 @@ impl Sha384 {                               // and Sha512, whose digest is 64 by
 }
 ```
 
-`sha384` and `sha512` hash a message of any length. `hmac_sha384` and `hmac_sha512` take a key
-of any length: one longer than a block (128 bytes) is hashed first, as RFC 2104 says. `Sha384`
+`sha384` and `sha512` hash any byte slice: messages are whole bytes, so FIPS 180-4's messages
+of other bit lengths cannot be passed. `hmac_sha384` and `hmac_sha512` take a key and a message
+that are any byte slices: a key longer than a block (128 bytes) is hashed first, as RFC 2104
+says. `Sha384`
 and `Sha512` hash a message fed a piece at a time: `update` absorbs a piece, and returns false,
 changing nothing, only if the message would pass 2^64 − 1 bytes; `digest` writes the hash of
 what was absorbed and leaves the state as it was, so more can follow; `reset` starts again.
 None has a precondition. These are the library's whole interface: the modules that implement
 them, whose functions have preconditions on lengths, are private.
 
-These are deterministic primitives. For ECDSA over P-384, the message hash is `sha384`, and
-RFC 6979's deterministic nonces are built from HMAC-SHA-384; for composite ML-DSA, the pre-hash
-is `sha512`. This library implements only the hashes and HMAC, and claims nothing about those
-schemes.
+These are deterministic primitives. They serve particular combinations of algorithms: for
+example ECDSA over P-384 with SHA-384, where RFC 6979's deterministic nonces use HMAC with the
+message hash chosen, here HMAC-SHA-384 (RFC 6979 also gives P-384 examples with other hashes);
+or a composite ML-DSA signature whose pre-hash is SHA-512 (others use other hashes: the
+ML-DSA-87 and Ed448 composite uses SHAKE256). This library implements only the hashes and HMAC,
+and claims nothing about those schemes.
 
 ## What is proved, and what is only tested
 
@@ -45,9 +49,10 @@ and its verdict links the library into a whole program whose MIR has no undefine
 any input, and whose executable refines that MIR, by Rattle's
 [backend theorem](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/compiler/backend/refinement/README.md),
 under Rattle's [threat model](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/THREAT_MODEL.md):
-every fair run of the executable corresponds to a fair run of the MIR, with the same system
-calls, unless the process is killed or aborts for lack of a resource, which the theorem allows
-at any call (stack, for one). That executable is the one that the tests run. The driver's own
+every fair run of the executable corresponds to a fair run of its MIR, unless the process is
+killed. The program's system calls agree, apart from the runtime's own calls for memory,
+threads and waiting. Aborts for lack of a resource are allowed, including a stack overflow at
+any call. That executable is the one that the tests run. The driver's own
 behavior, from request to response, has no functional contract; the tests check it.
 
 The contracts, in `sha2/src/lib.rt`, name the twin's functions (`fips` is
@@ -110,7 +115,7 @@ The tests are (each runs as `python3 -I tests/NAME.py bazel-bin/cli/sha2cli`):
   HMAC-SHA2-512: all 975 AFT tests of each, compared on the first macLen bits, with keys of 1
   to 256 bytes. 4,264 requests, all agree. With `--ldt`, also the eight LDT tests, messages of
   1, 2, 4 and 8 GiB, fed to the streaming type 1 MiB at a time, so that the total passes
-  2^32 bytes: all agree, in 70 s on one core of this machine.
+  2^32 bytes: all agree, in 70 to 85 s on one core of this machine.
 - `tests/wycheproof.py`: all 348 of Wycheproof's HMAC-SHA-384 and HMAC-SHA-512 tests (174 each:
   66 valid, and 108 invalid, with a modified tag), with full and truncated tags. A test passes
   when the MAC, truncated to the tag size, equals the tag exactly when the test is valid. All
@@ -126,12 +131,22 @@ The tests are (each runs as `python3 -I tests/NAME.py bazel-bin/cli/sha2cli`):
   the message so far), a streamed hash on a state that was used and `reset`, or an HMAC with a
   key of 0 to 300 bytes, clustered at 47, 48, 63, 64, 127, 128, 129 and 130. 4,000 requests
   per seed; seeds 1 and 2 run, and all agree.
-- `tests/protocol.py`: the driver's protocol. 98 malformed requests, among them hex of odd
+- `tests/protocol.py`: the driver's protocol. 105 malformed requests, among them hex of odd
   length or with a digit that is not hex, a field missing or extra, an unknown command or
-  algorithm, and counts for `repeat` that are not decimal or are 10^9 and over, each stop the
-  driver with exit status 2 after it has answered the request before; 5 lines that are not valid
-  UTF-8 each stop it with exit status 1, likewise; empty lines, upper-case hex, a missing final
-  newline, `-` and empty pieces for no bytes, and a `repeat` count of 0 are accepted.
+  algorithm, a seed for `monte` that is not a digest's length, and counts for `repeat` that are
+  not decimal or are 10^9 and over, each stop the driver with exit status 2 after it has
+  answered the request before; 5 lines that are not valid UTF-8 each stop it with exit status 1,
+  likewise; empty lines, the hex digits A to F in upper and mixed case (checked against
+  Python), a missing final newline, `-` and empty pieces for no bytes, and a `repeat` count of 0
+  are accepted.
+
+The tests that compare a truncated MAC first check that the driver's answer is a whole MAC, 96
+or 128 lowercase hex digits. What no test reaches: the streaming state's limit of 2^64 − 1
+bytes, where `update` returns false (its contract says when, and the driver cannot get there
+in any reasonable time); a single slice of more than 4 GiB (the large-data tests pass 8 GiB in
+pieces of 1 MiB); and HMAC keys at or beyond 2^32 − 128 bytes, outside the key sizes of HACL*'s
+specification, where the twin's `hmac` is RFC 2104's formula still. The proofs cover all of
+these.
 
 Planted bugs, by hand (the patches are not in this repository), each in the code alone. Each one
 made `bazel build //sha2` fail. Built without proofs (by a temporary `proved = False` target of
@@ -196,11 +211,12 @@ python3 -I tests/differential.py bazel-bin/cli/sha2cli 4000 1  # count, seed
 python3 -I tests/protocol.py bazel-bin/cli/sha2cli
 ```
 
-From a clean output tree, `bazel build //...` took 3 min 29 s, and 4 min 41 s on another run,
+From a clean output tree, `bazel build //...` took from 3 min 29 s to 4 min 41 s over three runs,
 on 8 cores of this machine (shared with other work, under `nice`), nearly all of it checking
 the proofs of Rattle's standard library. The checks of the crates here took about 70 s of
 that: 46 s for `sha2`'s theorem and 6 s for its contracts and typing, 6 s for `fips180`, its
-KATs included, and 10 s for the driver's theorem and verdict.
+KATs included (2.4 s for its theorem, which runs the KATs, and 3.6 s for its contracts and
+typing), and 10 s for the driver's theorem and verdict.
 Settings for one machine, such as `--jobs`, go in an untracked `user.bazelrc`.
 
 To regenerate `fips180/lemmas/Kats.antt`, run `python3 -I tools/antt_kats.py`. A build checks
@@ -243,5 +259,8 @@ projects, which keeps its own licence. [NOTICE](NOTICE) lists the sources.
   their headers say.
 - The Wycheproof vectors are under the Apache License 2.0
   ([testdata/wycheproof/LICENSE](testdata/wycheproof/LICENSE)); the CAVP and ACVP vectors come
-  from NIST, the ACVP ones with NIST's notice ([third_party/acvp/NOTICE.txt](third_party/acvp/NOTICE.txt)).
-  RFC 4231's vectors are typed into `tests/rfc4231.py` from the RFC, with their sections.
+  from NIST, the CAVP ones with NIST's distribution statement for such data
+  ([third_party/nist/NOTICE.txt](third_party/nist/NOTICE.txt)) and the ACVP ones with their
+  repository's notice ([third_party/acvp/NOTICE.txt](third_party/acvp/NOTICE.txt)). RFC 4231's
+  vectors are typed into `tests/rfc4231.py` and `fips180/lemmas/Kats.antt` from the RFC, with
+  their sections; they are quoted test data, not under this repository's MIT License.

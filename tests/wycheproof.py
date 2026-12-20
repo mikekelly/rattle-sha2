@@ -14,7 +14,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from driver import answers, hx  # noqa: E402
+from driver import answers, digest, hx  # noqa: E402
 
 DATA = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "testdata", "wycheproof")
 
@@ -30,9 +30,10 @@ def main():
                 lines.append(f"hmac {alg} {hx(bytes.fromhex(t['key']))} {hx(bytes.fromhex(t['msg']))}")
                 tests.append((alg, g["tagSize"], t))
     out = answers(binary, lines)
+    assert len(out) == len(tests)
     counts, bad = collections.Counter(), []
     for o, (alg, tag_bits, t) in zip(out, tests):
-        agrees = o[: tag_bits // 4] == t["tag"]
+        agrees = digest(o, alg)[: tag_bits // 4] == t["tag"]
         counts[(alg, t["result"])] += 1
         if agrees != (t["result"] == "valid"):
             bad.append((alg, t))

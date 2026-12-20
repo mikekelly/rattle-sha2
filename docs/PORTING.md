@@ -31,6 +31,7 @@ side by side. Here is what changed, and why.
 | Lengths as `u32` (`len` in `sha512_update_nblocks` and `sha512_update_last`, `input_len` in `hash_384`/`hash_512`, `chunk_len` in `update_384_512`, `key_len` and `data_len` in HMAC), passed beside their slices | `usize`, taken from the slices' `len()` | HACL* limits one-shot inputs to fewer than 2^32 bytes. Here a message or key may be any slice. The streaming state still counts in `u64`, as HACL*'s does. |
 | `wrapping_div`, `wrapping_rem`, `wrapping_mul`, `wrapping_sub` and `wrapping_add` on lengths and indices | Checked `/`, `%`, `*`, `-`, `+` | HACL*'s F* proves that these do not wrap; Rattle proves it again, as goals. Rattle adds no check at run time. |
 | `fstar::uint128::add`, which is `x.wrapping_add(y)` | `add(x, y)` with `requires { x + y < 2 ^ 128 }` | A checked addition, proved at each call. |
+| `reset_384` and `reset_512` set the block state and the total, and leave the buffer | Kept, and so documented: the old bytes stay in the buffer, and no longer count, since none is buffered for a total of 0 | |
 | `fstar::uint128::shift_left(x, y)`, `x.wrapping_shl(y)`, which shifts by y mod 128 | `x << y` with `requires { y < 128 }` and `ensures { result ≡ x * 2 ^ y % 2 ^ 128 }` | The helper's domain is now shifts below 128, where the two agree. Its one caller shifts by 3. |
 | `lowstar::endianness::load64_be(bytes)`: `u64::from_be_bytes(bytes[0..8].try_into().unwrap())` | `u64::from_be_bytes([bytes[0], …, bytes[7]])`, with `requires { 8 ≤ length bytes.now }` | `try_into().unwrap()` would need a proof that it never fails; the array literal is the same bytes. |
 | `store64_be(bytes, x)`: `bytes[0..8].copy_from_slice(&u64::to_be_bytes(x))` | Eight stores of `x.to_be_bytes()`'s bytes | The same writes. |
@@ -40,7 +41,11 @@ side by side. Here is what changed, and why.
 | `hash_384(output, input, input_len)` and `hash_512` | `hash_384(output: &mut [u8], input: &[u8])`, writing the first 48 (or 64) bytes of `output`, which must have them | The length is the slice's. |
 | `streaming_types::state_64`, with public fields | `hacl::state_64`, the same fields, private to the crate, `#[derive(Drop)]` | The public types `Sha384` and `Sha512` wrap it (below). |
 | `streaming_types::error_code` | Kept, four variants | Only `Success` and `MaximumLengthExceeded` occur. |
-| `update_384_512` binds `block_state` and `buf` to the state's fields once, and holds them across the branches | Names `state.block_state` and `state.buf` at each use | The same reads and writes; borrows of a field that last one statement are simpler to prove than borrows held across a branch. |
+| `update_384_512` binds `block_state` to the state's field once, before its branches, and `buf` within each branch (`sha2-hacl.rs` lines 987–998, 1011, 1046 and 1057), holding them across several statements | Names `state.block_state` and `state.buf` at each use | The same reads and writes; borrows of a field that last one statement are simpler to prove than borrows held across statements. |
+| `#[inline]` on `update_384_512` | Not marked | |
+| `sha512_init` and `sha384_init` copy the eight words by `krml::unroll_for!(8, …)`, through `split_at_mut(0)` | `*hash = h512` (or `h384`) | The same eight words, as one copy. |
+| `sha512_finish` and `sha384_finish` store the eight words by `krml::unroll_for!(8, …)` | `for i in 0u32..8u32 { store64_be(&mut hbuf[(i * 8u32) as usize..], st[i as usize]) }` | The same eight stores, in order. |
+| `fstar::uint128`'s helpers, with no attribute | `#[inline(always)]` | They are one operation each. |
 | `digest_384`'s `tmp_block_state` zeroed, then `copy_from_slice` | `let mut tmp_block_state: [u64; 8] = *block_state` | The same copy. |
 | HMAC's pair `__uint32_t_uint32_t { fst, snd }` | A tuple `(usize, usize)` | The same two numbers. |
 | HMAC's `lowstar::ignore::ignore(zeroes.1)` | Dropped | It does nothing. |

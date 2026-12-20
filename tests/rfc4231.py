@@ -13,7 +13,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from driver import answers, check, hx  # noqa: E402
+from driver import answers, check, digest, hx  # noqa: E402
 
 # (section, test case, key, data, HMAC-SHA-384, HMAC-SHA-512), in hex.
 CASES = [
@@ -92,7 +92,8 @@ def main():
             lines.append(f"hmac {alg} {hx(bytes.fromhex(key))} {hx(bytes.fromhex(data))}")
             wanted.append(mac)
             labels.append(f"RFC 4231 §{section}, test case {case}, HMAC-SHA-{alg}")
-    out = [o[: len(w)] for o, w in zip(answers(binary, lines), wanted)]
+    algs = [line.split()[1] for line in lines]
+    out = [digest(o, alg)[: len(w)] for o, w, alg in zip(answers(binary, lines), wanted, algs)]
     check("RFC 4231", lines, wanted, out, labels)
 
 

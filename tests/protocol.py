@@ -6,11 +6,11 @@ line that is not valid UTF-8 is an input error, with exit status 1.
 
 Each malformed line is sent between two well-formed ones. Among them: hex of odd length, a
 digit that is not hex, a field missing or extra, two spaces, a trailing or leading space, an
-unknown command or algorithm, `-` inside CHUNKS, and counts for `repeat` that are empty,
-signed, not decimal, or 10^9 and over. Lines that are not valid UTF-8 must stop the driver
+unknown command or algorithm, `-` inside CHUNKS, a seed for `monte` that is not a digest's
+length, and counts for `repeat` that are empty, signed, not decimal, or 10^9 and over. Lines that are not valid UTF-8 must stop the driver
 with exit status 1 after one answer; valid UTF-8 that is not ASCII is merely malformed. It
-also checks that empty lines are skipped, that the last line needs no newline, that hex may
-be upper case, that `-` and empty CHUNKS mean no bytes, and that `repeat` with a count of 0
+also checks that empty lines are skipped, that the last line needs no newline, that hex
+digits A to F may be upper or mixed case, that `-` and empty CHUNKS mean no bytes, and that `repeat` with a count of 0
 hashes the empty message.
 """
 
@@ -43,6 +43,8 @@ def malformed_lines():
     lines += ["sha 256 616263", "sha 3840 616263", "sha 38 616263", "SHA 384 616263",
               "sha384 616263", "hash 384 616263", "sha 384  616263", "sha  384 616263",
               "sha 384 616263 ", " sha 384 616263", "sha 384 616263\r", "x", " ", "512 sha 61"]
+    lines += ["monte 512 00", "monte 384 -", "monte 384 " + "00" * 47, "monte 384 " + "00" * 49,
+              "monte 384 " + "00" * 64, "monte 512 " + "00" * 48, "monte 512 " + "00" * 63]
     lines += ["repeat 384 61 ", "repeat 384 61 -1", "repeat 384 61 +1", "repeat 384 61 1.0",
               "repeat 384 61 0x10", "repeat 384 61 a", "repeat 384 61 1000000000",
               "repeat 384 61 4294967297", "repeat 384 61 99999999999"]
@@ -73,9 +75,12 @@ def main():
     if status != 2 or out != [OUT]:
         failures.append(("UTF-8 that is not ASCII", "exit 2 after one answer", f"exit {status}, {out}"))
     # Well-formed edge cases.
+    upper = bytes.fromhex("ABCDEF0A1B2C3D4E5F")
     checks = [
-        (["", GOOD, "", "", "SHA 384 616263".replace("SHA", "sha").upper().replace("SHA", "sha")],
-         [OUT, OUT], "empty lines and upper-case hex"),
+        (["", GOOD, "", "", "sha 384 ABCDEF0A1B2C3D4E5F", "hmac 512 ABCDEF aBcDeF"],
+         [OUT, hashlib.sha384(upper).hexdigest(),
+          hmac.new(bytes.fromhex("abcdef"), bytes.fromhex("abcdef"), hashlib.sha512).hexdigest()],
+         "empty lines, and upper-case and mixed-case hex"),
         (["sha 384 -", "sha 512 -", "stream 384 ", "stream 512 :", "repeat 384 616263 0",
           "steps 384 ::61", "hmac 384 - -"],
          [EMPTY384, EMPTY512, EMPTY384, EMPTY512, EMPTY384,

@@ -16,12 +16,12 @@
 //! - `hmac ALG KEY MSG` prints the HMAC of MSG under KEY, by `hmac_sha384` or `hmac_sha512`;
 //! - `repeat ALG MSG COUNT` prints the hash of MSG repeated COUNT times, fed one `update`
 //!   each to a new `Sha384` or `Sha512`; COUNT is a decimal below 10^9;
-//! - `monte ALG SEED` prints the 100 checkpoints of the SHAVS Monte Carlo test from SEED (a
-//!   digest's length), split by single spaces: each is MD_1002 of 1,000 steps from MD_0 =
+//! - `monte ALG SEED` prints the 100 checkpoints of the SHAVS Monte Carlo test from SEED, which
+//!   must be a digest's length (48 bytes for 384, 64 for 512), split by single spaces: each is MD_1002 of 1,000 steps from MD_0 =
 //!   MD_1 = MD_2 = the seed, with MD_i = H(MD_{i-3} ‖ MD_{i-2} ‖ MD_{i-1}), and the next seed;
-//! - `monte-alt ALG SEED` does the same for ACVP's "alternate" Monte Carlo test, whose
-//!   messages MD_{i-3} ‖ MD_{i-2} ‖ MD_{i-1} are cut or padded with zero bytes to the
-//!   length of the first seed.
+//! - `monte-alt ALG SEED` does the same for ACVP's "alternate" Monte Carlo test, from a seed
+//!   of any length, whose messages MD_{i-3} ‖ MD_{i-2} ‖ MD_{i-1} are cut or padded with zero
+//!   bytes to the length of the first seed.
 //!
 //! Fields are split by single spaces. Empty lines are skipped. At a malformed line it stops,
 //! with exit status 2. The input is UTF-8 text: a line that is not valid UTF-8 is an input
@@ -376,7 +376,12 @@ fn answer(line: &[u8]) -> Option<Vec<u8>> {
             Some(bytes) => bytes,
             None => return None,
         };
-        out = hashing::monte(wide, seed.as_slice(), text::same(command, b"monte-alt"));
+        let fit = text::same(command, b"monte-alt");
+        let digest_len: usize = if wide { 64 } else { 48 };
+        if !fit && seed.len() != digest_len {
+            return None;
+        }
+        out = hashing::monte(wide, seed.as_slice(), fit);
     } else if fields.len() == 3
         && (text::same(command, b"stream") || text::same(command, b"steps") || text::same(command, b"reset"))
     {

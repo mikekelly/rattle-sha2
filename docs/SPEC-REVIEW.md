@@ -29,7 +29,7 @@ Evidence beyond the reading:
   one block, the first that needs a second, a whole block, and the first LongMsg record), and
   HMAC-SHA-384 and HMAC-SHA-512 of RFC 4231's test cases 1, 2, 3, 4, 6 and 7 (test case 5 gives
   only a truncated MAC; 6 and 7 have keys longer than a block). `bazel build //fips180` runs the
-  twin on each; the whole crate, KATs included, checks in under three seconds.
+  twin on each. In a clean build, `fips180`'s theorem, which runs the KATs, took 2.4 s.
 - The twin agrees with many more vectors by way of the code. The code is proved to compute the
   twin (for example, `sha2::sha512` ensures `out.new ≡ fips.sha512 data.now`), and the
   executable passes every SHAVS, CAVP HMAC, ACVP, Wycheproof and RFC 4231 test that it runs

@@ -396,7 +396,8 @@ pub fn malloc_384() -> state_64
     s
 }
 
-/// Back to the state of `malloc_512`.
+/// Back to the empty message, for SHA-512. The buffer keeps its old bytes, which no longer
+/// count, since none is buffered for a total of 0.
 pub fn reset_512(state: &mut state_64)
     ensures { specs.absorbed fips.SHA2_512 state.new.block_state state.new.buf state.new.total_len [] }
 {
@@ -405,7 +406,8 @@ pub fn reset_512(state: &mut state_64)
     state.total_len = total_len
 }
 
-/// Back to the state of `malloc_384`.
+/// Back to the empty message, for SHA-384. The buffer keeps its old bytes, which no longer
+/// count, since none is buffered for a total of 0.
 pub fn reset_384(state: &mut state_64)
     ensures { specs.absorbed fips.SHA2_384 state.new.block_state state.new.buf state.new.total_len [] }
 {

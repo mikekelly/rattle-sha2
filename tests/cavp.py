@@ -18,7 +18,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tools"))
 import nist  # noqa: E402
-from driver import answers, check, chunks, hx, pieces  # noqa: E402
+from driver import answers, check, chunks, digest, hx, pieces  # noqa: E402
 
 
 def main():
@@ -59,8 +59,10 @@ def main():
         labels.append(f"HMAC.rsp L={record['L']} Count={record['Count']} Klen={record['Klen']} Tlen={tlen}")
         hmacs += 1
     out = answers(binary, lines)
-    # HMAC.rsp's MACs are the first Tlen bytes.
-    out = [o[: len(w)] if label.startswith("HMAC.rsp") else o for o, w, label in zip(out, wanted, labels)]
+    # HMAC.rsp's MACs are the first Tlen bytes of a whole MAC.
+    algs = {"48": "384", "64": "512"}
+    out = [digest(o, algs[label.split("L=")[1].split()[0]])[: len(w)] if label.startswith("HMAC.rsp") else o
+           for o, w, label in zip(out, wanted, labels)]
     print(f"SHAVS: {len(lines) - len(monte) - hmacs} hash requests, {len(monte)} Monte Carlo tests; HMAC.rsp: {hmacs} requests")
     check("CAVP", lines, wanted, out, labels)
 

@@ -28,9 +28,13 @@ Rattle
 
 Test vectors (SOURCES.md gives URLs, commits and hashes)
   - testdata/cavp and testdata/acvp: from the National Institute of Standards and
-    Technology, unchanged. The ACVP-Server notice is in third_party/acvp/NOTICE.txt.
+    Technology, unchanged. NIST's distribution statement for data that is not Standard
+    Reference Data, which applies to the CAVP archives, is quoted in
+    third_party/nist/NOTICE.txt; the ACVP-Server notice is in third_party/acvp/NOTICE.txt.
   - testdata/wycheproof: C2SP Wycheproof, Copyright 2016-2026 The Wycheproof Authors.
     Apache License 2.0: testdata/wycheproof/LICENSE.
   - tests/rfc4231.py and fips180/lemmas/Kats.antt: the test vectors of RFC 4231
     (M. Nystrom, "Identifiers and Test Vectors for HMAC-SHA-224, HMAC-SHA-256, HMAC-SHA-384,
-    and HMAC-SHA-512", December 2005), §4.2 to §4.8.
+    and HMAC-SHA-512", December 2005), §4.2 to §4.8, quoted as test data. They are the RFC's
+    (Copyright (C) The Internet Society (2005), subject to the rights, licenses and
+    restrictions of BCP 78, as the RFC states), not under this repository's MIT License.

@@ -87,7 +87,7 @@ impl Sha384 {
         hacl::digest_384(&self.state, &mut out[0usize..48usize])
     }
 
-    /// Back to the empty message.
+    /// Back to the empty message. The buffer keeps its old bytes, which no longer count.
     pub fn reset(&mut self)
         ensures { specs.Absorbed fips.SHA2_384 self.new.state [] }
     {
@@ -131,7 +131,7 @@ impl Sha512 {
         hacl::digest_512(&self.state, &mut out[0usize..64usize])
     }
 
-    /// Back to the empty message.
+    /// Back to the empty message. The buffer keeps its old bytes, which no longer count.
     pub fn reset(&mut self)
         ensures { specs.Absorbed fips.SHA2_512 self.new.state [] }
     {
