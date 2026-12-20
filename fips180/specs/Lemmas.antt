@@ -1,4 +1,8 @@
 pub mod Kats
+pub mod Kats256
 pub mod Schedule
+pub mod Schedule256
 pub mod Multi
+pub mod Multi256
 pub mod Bytes
+pub mod Bytes256

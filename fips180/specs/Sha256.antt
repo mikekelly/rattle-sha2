@@ -1,0 +1,352 @@
+-- FIPS 180-4: SHA-256, and the Merkle–Damgård hash around it.
+--
+-- This is the specification that the contract of `sha2::sha256` cites. It is a
+-- transliteration of HACL*'s F* specification at commit f557259007db, for the algorithm
+-- SHA2_256: Spec.SHA2.fst and Spec.SHA2.Constants.fst (the compression function and its
+-- constants), Spec.Hash.MD.fst (the padding), Spec.Hash.Definitions.fst (sizes and the
+-- conversions between words and bytes) and Spec.Agile.Hash.fst (init, update_multi, finish and
+-- hash), with the library functions that they call (third_party/hacl-star/, and HACL*'s lib/
+-- at the same commit, which docs/SPEC-REVIEW.md cites; copyright the HACL* authors, Apache
+-- License 2.0, see NOTICE). These are the specifications that HACL*'s proofs of its SHA-2
+-- code target. Each definition was read against FIPS 180-4 (August 2015); section numbers
+-- are FIPS 180-4's. docs/SPEC-REVIEW.md lists every place where it departs from the F* text,
+-- and why.
+--
+-- It is the 32-bit companion of Sha2.antt (SHA-384 and SHA-512), with the same names and the
+-- same shapes, so that the two read side by side. The F* specification picks, for SHA2_256,
+-- 32-bit words (`word_n a = 32`), the rotation amounts `op224_256`, the 64 constants
+-- `k224_256`, 64 rounds (`size_k_w a = 64`), blocks of 64 bytes, a length of 8 bytes
+-- (`len_length a = 8`) and the initial value `h256`. This twin covers only SHA-256, so its
+-- functions take no algorithm `a`; SHA-224, which shares all of this but `h224` and the
+-- length of the digest, is not covered.
+--
+-- Words are natural numbers below 2^32, as F*'s `uint32` is. Byte strings are `List ℕ` of
+-- numbers below 256, with byte 0 first, as F*'s `bytes` is. Lengths and ranges are not in the
+-- types: each function gives F*'s result on the inputs that F*'s types allow.
+--
+-- It imports only AnTT's own libraries.
+
+from Prim.Native.Nat use bit_and, bit_or, bit_xor, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌^◌
+from native.Bool use ltb
+from native.List use drop, get_or, length, replicate, set, take
+from std.Bool use cond
+from std.List use List, [], ◌++◌, ◌∷◌
+
+-- ── Sizes (Spec.Hash.Definitions, for SHA2_256) ────────────────────────────────────────────
+
+-- `block_length a = word_length a * block_word_length a`: 4 bytes a word, 16 words a block.
+abbrev pub block_length : ℕ
+block_length = 64
+
+-- `len_length a`: the bytes of the length at the end of the padding (a `uint64`).
+abbrev pub len_length : ℕ
+len_length = 8
+
+-- `max_input_length a = Some (pow2 61 - 1)`: in bytes, so that the length in bits fits in
+-- 64 bits. FIPS 180-4 §1 gives SHA-256 messages of fewer than 2^64 bits.
+abbrev pub max_input_length : ℕ
+max_input_length = 2 ^ 61 - 1
+
+-- `hash_word_length a`: the words of the state that make the digest, all eight for SHA-256.
+abbrev pub hash_word_length : ℕ
+hash_word_length = 8
+
+-- `hash_length a = word_length a * hash_word_length a`, in bytes.
+abbrev pub hash_length : ℕ
+hash_length = 4 * hash_word_length
+
+-- ── Words (Lib.IntTypes, on U32) ────────────────────────────────────────────────────────────
+
+-- `( +. )`: addition modulo 2^32 (§3.2, "addition modulo 2^w").
+abbrev pub add_mod : ℕ → ℕ → ℕ
+add_mod a b = (a + b) % 2 ^ 32
+
+-- `( ^. )`, `( &. )` and `logor`: bitwise exclusive or, and, and or.
+abbrev pub logxor : ℕ → ℕ → ℕ
+logxor a b = bit_xor a b
+
+abbrev pub logand : ℕ → ℕ → ℕ
+logand a b = bit_and a b
+
+abbrev pub logor : ℕ → ℕ → ℕ
+logor a b = bit_or a b
+
+-- `( ~. )`: the complement of a 32-bit word, `UInt.lognot`. For a < 2^32 it is 2^32 - 1 - a.
+abbrev pub lognot : ℕ → ℕ
+lognot a = 2 ^ 32 - 1 - a
+
+-- `( >>. )` (`shift_right`): a / 2^s. `shift_left`: (a · 2^s) modulo 2^32.
+abbrev pub shift_right : ℕ → ℕ → ℕ
+shift_right a s = a / 2 ^ s
+
+abbrev pub shift_left : ℕ → ℕ → ℕ
+shift_left a s = a * 2 ^ s % 2 ^ 32
+
+-- `( >>>. )` (`rotate_right`), for 0 < r < 32: `logor (shift_right a r) (shift_left a (32 - r))`
+-- (§3.2, ROTR^n(x) = (x >> n) ∨ (x << w − n)).
+abbrev pub rotate_right : ℕ → ℕ → ℕ
+rotate_right a r = logor (shift_right a r) (shift_left a (32 - r))
+
+-- ── The functions of §4.1.2 (Spec.SHA2) ────────────────────────────────────────────────────
+
+-- F*'s `ops`: the rotation and shift amounts of Σ0, Σ1, σ0 and σ1.
+pub record Ops : Type 0 where
+  pub c0 : ℕ
+  pub c1 : ℕ
+  pub c2 : ℕ
+  pub c3 : ℕ
+  pub c4 : ℕ
+  pub c5 : ℕ
+  pub e0 : ℕ
+  pub e1 : ℕ
+  pub e2 : ℕ
+  pub e3 : ℕ
+  pub e4 : ℕ
+  pub e5 : ℕ
+
+-- `op224_256`, which `op0 a` is for SHA2_224 and SHA2_256.
+abbrev pub op224_256 : Ops
+op224_256 = record {
+  c0 = 2; c1 = 13; c2 = 22;
+  c3 = 6; c4 = 11; c5 = 25;
+  e0 = 7; e1 = 18; e2 = 3;
+  e3 = 17; e4 = 19; e5 = 10
+}
+
+-- F* writes `x ^. y ^. z`, and `^.` associates to the right, as an F* operator that begins
+-- with `^` does: x ^. (y ^. z).
+
+-- (4.2) Ch(x, y, z) = (x ∧ y) ⊕ (¬x ∧ z)
+abbrev pub Ch : ℕ → ℕ → ℕ → ℕ
+Ch x y z = logxor (logand x y) (logand (lognot x) z)
+
+-- (4.3) Maj(x, y, z) = (x ∧ y) ⊕ (x ∧ z) ⊕ (y ∧ z)
+abbrev pub Maj : ℕ → ℕ → ℕ → ℕ
+Maj x y z = logxor (logand x y) (logxor (logand x z) (logand y z))
+
+-- (4.4) Σ0(x) = ROTR^2(x) ⊕ ROTR^13(x) ⊕ ROTR^22(x)
+abbrev pub Sigma0 : ℕ → ℕ
+Sigma0 x = logxor (rotate_right x op224_256.c0) (logxor (rotate_right x op224_256.c1) (rotate_right x op224_256.c2))
+
+-- (4.5) Σ1(x) = ROTR^6(x) ⊕ ROTR^11(x) ⊕ ROTR^25(x)
+abbrev pub Sigma1 : ℕ → ℕ
+Sigma1 x = logxor (rotate_right x op224_256.c3) (logxor (rotate_right x op224_256.c4) (rotate_right x op224_256.c5))
+
+-- (4.6) σ0(x) = ROTR^7(x) ⊕ ROTR^18(x) ⊕ SHR^3(x)
+abbrev pub sigma0 : ℕ → ℕ
+sigma0 x = logxor (rotate_right x op224_256.e0) (logxor (rotate_right x op224_256.e1) (shift_right x op224_256.e2))
+
+-- (4.7) σ1(x) = ROTR^17(x) ⊕ ROTR^19(x) ⊕ SHR^10(x)
+abbrev pub sigma1 : ℕ → ℕ
+sigma1 x = logxor (rotate_right x op224_256.e3) (logxor (rotate_right x op224_256.e4) (shift_right x op224_256.e5))
+
+-- ── Constants (Spec.SHA2.Constants) ────────────────────────────────────────────────────────
+
+-- §4.2.2: the sixty-four constants K_0, …, K_63 (`k224_256`, which `k0 a` is for both).
+abbrev pub k224_256 : List ℕ
+k224_256 = [
+  0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5,
+  0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+  0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3,
+  0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+  0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc,
+  0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+  0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7,
+  0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+  0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13,
+  0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+  0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3,
+  0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+  0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5,
+  0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+  0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208,
+  0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2
+]
+
+-- §5.3.3: the initial hash value of SHA-256.
+abbrev pub h256 : List ℕ
+h256 = [
+  0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a,
+  0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19
+]
+
+-- ── Loops (Lib.LoopCombinators, Spec.Loops) ────────────────────────────────────────────────
+
+-- Lib.LoopCombinators.repeati n f a applies f 0, f 1, …, f (n - 1) in turn. F* defines it as
+-- repeat_right 0 n, whose recursion is this one, and proves this unfolding (unfold_repeati).
+abbrev pub repeati {ℓ} : {A : Type ℓ} → ℕ → (ℕ → A → A) → A → A
+repeati zero f a = a
+repeati (suc n) f a = f n (repeati n f a)
+
+-- Spec.Loops.seq_map2 f s s': f of the heads, then the rest (KaRaMeL's krmllib).
+abbrev pub seq_map2 : (ℕ → ℕ → ℕ) → List ℕ → List ℕ → List ℕ
+seq_map2 f [] s' = []
+seq_map2 f (x ∷ s) [] = []
+seq_map2 f (x ∷ s) (y ∷ s') = f x y ∷ seq_map2 f s s'
+
+-- ── The compression function (Spec.SHA2) ───────────────────────────────────────────────────
+
+-- `shuffle_core_pre a k_t ws_t hash`: one round of §6.2.2 step 3, on the eight working
+-- variables a, …, h. F*'s `hash.[i]` is `get_or hash i 0`; F* gives `hash` exactly 8 words.
+abbrev pub shuffle_core_pre : ℕ → ℕ → List ℕ → List ℕ
+shuffle_core_pre k_t ws_t hash =
+    let a0 = get_or hash 0 0 in
+    let b0 = get_or hash 1 0 in
+    let c0 = get_or hash 2 0 in
+    let d0 = get_or hash 3 0 in
+    let e0 = get_or hash 4 0 in
+    let f0 = get_or hash 5 0 in
+    let g0 = get_or hash 6 0 in
+    let h0 = get_or hash 7 0 in
+    let t1 = add_mod (add_mod (add_mod (add_mod h0 (Sigma1 e0)) (Ch e0 f0 g0)) k_t) ws_t in
+    let t2 = add_mod (Sigma0 a0) (Maj a0 b0 c0) in
+    [ add_mod t1 t2, a0, b0, c0, add_mod d0 t1, e0, f0, g0 ]
+
+-- The message schedule of §6.2.2 step 1, as F*'s incremental version builds it: W_t is M_t
+-- for t below 16, and σ1(W_{t−2}) + W_{t−7} + σ0(W_{t−15}) + W_{t−16} after.
+abbrev pub ws0_pre_inner : List ℕ → ℕ → List ℕ → List ℕ
+ws0_pre_inner block i ws = set ws i (get_or block i 0)
+
+abbrev pub wsi_pre_inner : ℕ → List ℕ → List ℕ
+wsi_pre_inner i ws =
+    let t16 = get_or ws (i - 16) 0 in
+    let t15 = get_or ws (i - 15) 0 in
+    let t7 = get_or ws (i - 7) 0 in
+    let t2 = get_or ws (i - 2) 0 in
+    let s1 = sigma1 t2 in
+    let s0 = sigma0 t15 in
+    set ws i (add_mod (add_mod (add_mod s1 t7) s0) t16)
+
+-- F*'s `if i < block_word_length a`.
+abbrev pub ws_pre_inner : List ℕ → ℕ → List ℕ → List ℕ
+ws_pre_inner block i ws = cond (ltb i 16) (ws0_pre_inner block i ws) (wsi_pre_inner i ws)
+
+-- `ws_pre_`: 64 steps, from 64 zeros (`size_k_w a = 64`).
+abbrev pub ws_pre : List ℕ → List ℕ
+ws_pre block = repeati 64 (ws_pre_inner block) (replicate 64 0)
+
+-- `shuffle_pre`: the 64 rounds, each with its constant and word of the schedule.
+abbrev pub shuffle : List ℕ → List ℕ → List ℕ
+shuffle hash block =
+    let ws = ws_pre block in
+    let k = k224_256 in
+    repeati 64 (λ i h. shuffle_core_pre (get_or k i 0) (get_or ws i 0) h) hash
+
+-- ── Bytes and words (Lib.ByteSequence, Lib.Sequence) ───────────────────────────────────────
+
+-- `nat_from_intseq_le_`: byte 0, plus 256 times the number of the rest.
+abbrev pub nat_from_bytes_le : List ℕ → ℕ
+nat_from_bytes_le [] = 0
+nat_from_bytes_le (b ∷ bs) = b + 256 * nat_from_bytes_le bs
+
+-- The reverse of a list (byte 0 last).
+abbrev pub reverse : List ℕ → List ℕ
+reverse [] = []
+reverse (b ∷ bs) = reverse bs ++ [ b ]
+
+-- `nat_from_intseq_be_ b`: the last byte, plus 256 times the number of the bytes before it.
+-- That recursion, read from the last byte back, is `nat_from_intseq_le_` of the reverse.
+abbrev pub nat_from_bytes_be : List ℕ → ℕ
+nat_from_bytes_be b = nat_from_bytes_le (reverse b)
+
+-- `nat_to_intseq_be_ len n`: len - 1 bytes of n / 256, then n % 256.
+abbrev pub nat_to_bytes_be : ℕ → ℕ → List ℕ
+nat_to_bytes_be zero n = []
+nat_to_bytes_be (suc len) n = nat_to_bytes_be len (n / 256) ++ [ n % 256 ]
+
+-- `Lib.Sequence.sub b start n` (`slice b start (start + n)`).
+abbrev pub sub : List ℕ → ℕ → ℕ → List ℕ
+sub b start n = take n (drop start b)
+
+-- `Lib.Sequence.createi n f`: [ f 0, f 1, …, f (n - 1) ].
+abbrev pub createi_from : ℕ → ℕ → (ℕ → ℕ) → List ℕ
+createi_from start zero f = []
+createi_from start (suc n) f = f start ∷ createi_from (suc start) n f
+
+abbrev pub createi : ℕ → (ℕ → ℕ) → List ℕ
+createi n f = createi_from 0 n f
+
+-- `uint_from_bytes_be` of 4 bytes, and `uint_to_bytes_be` of a uint32 and of a uint64.
+abbrev pub uint_from_bytes_be : List ℕ → ℕ
+uint_from_bytes_be b = nat_from_bytes_be b
+
+abbrev pub uint32_to_bytes_be : ℕ → List ℕ
+uint32_to_bytes_be n = nat_to_bytes_be 4 n
+
+abbrev pub uint64_to_bytes_be : ℕ → List ℕ
+uint64_to_bytes_be n = nat_to_bytes_be 8 n
+
+-- `words_of_bytes a #len b` is `uints_from_bytes_be #U32 #SEC #len b`: word i is the
+-- big-endian number of bytes 4i to 4i + 3 (§3.1 item 3, and §5.2.1).
+abbrev pub words_of_bytes : ℕ → List ℕ → List ℕ
+words_of_bytes len b = createi len (λ i. uint_from_bytes_be (sub b (i * 4) 4))
+
+-- `bytes_of_words a #len s` is `uints_to_bytes_be #U32 #SEC #len s`: each word's 4 bytes,
+-- most significant first, in turn (F*'s `index_uints_to_bytes_be`).
+abbrev pub bytes_of_words : List ℕ → List ℕ
+bytes_of_words [] = []
+bytes_of_words (w ∷ ws) = uint32_to_bytes_be w ++ bytes_of_words ws
+
+-- ── init, update, update_multi (Spec.SHA2, Lib.UpdateMulti, Spec.Agile.Hash) ──────────────
+
+-- §6.2.1, §5.3.3: H^(0).
+abbrev pub init : List ℕ
+init = h256
+
+-- `update_pre a hash block`: §6.2.2 for one block of 64 bytes. H^(i) = H^(i−1) + the
+-- working variables after the 64 rounds, word by word.
+abbrev pub update : List ℕ → List ℕ → List ℕ
+update hash block =
+    let block_w = words_of_bytes 16 block in
+    let hash_1 = shuffle hash block_w in
+    seq_map2 add_mod hash hash_1
+
+-- `mk_update_multi block_length update acc blocks`: if blocks is empty, acc; else update with
+-- the first block and go on with the rest. F* recurses on the length, which falls by a block
+-- each time; AnTT needs structural recursion, so `mk_update_multi` takes a count of blocks
+-- first, and `update_multi` passes length blocks / 64, which is exactly enough for the
+-- lengths that F* allows (a multiple of 64).
+abbrev pub mk_update_multi : ℕ → List ℕ → List ℕ → List ℕ
+mk_update_multi zero acc blocks = acc
+mk_update_multi (suc n) acc blocks =
+    mk_update_multi n (update acc (take block_length blocks)) (drop block_length blocks)
+
+abbrev pub update_multi : List ℕ → List ℕ → List ℕ
+update_multi hash blocks = mk_update_multi (length blocks / block_length) hash blocks
+
+-- ── Padding (Spec.Hash.MD, Spec.Hash.Definitions) ──────────────────────────────────────────
+
+-- `pad0_length a len = (block_length a - (len + len_length a + 1)) % block_length a`, which
+-- F* computes in ℤ, where % gives a result in [0, 64). ℕ's subtraction stops at 0, so the
+-- twin takes the same residue as 64 - (len + 9) % 64, modulo 64.
+abbrev pub pad0_length : ℕ → ℕ
+pad0_length len = (block_length - (len + len_length + 1) % block_length) % block_length
+
+-- §5.1.1: the bit 1 (the byte 0x80), k zero bits (here pad0_length zero bytes), and the
+-- length in bits as a 64-bit big-endian number. F*'s `nat_to_len a (total_len * 8)` is a
+-- uint64 for SHA2_256, so `uint_to_bytes_be` gives its 8 bytes.
+abbrev pub pad : ℕ → List ℕ
+pad total_len =
+    let firstbyte = [ 0x80 ] in
+    let zeros = replicate (pad0_length total_len) 0 in
+    let encodedlen = uint64_to_bytes_be (total_len * 8) in
+    firstbyte ++ zeros ++ encodedlen
+
+-- ── finish and hash (Spec.Agile.Hash) ──────────────────────────────────────────────────────
+
+-- `finish_md a hashw`: the first hash_word_length a words of the state, as bytes.
+abbrev pub finish_md : List ℕ → List ℕ
+finish_md hashw =
+    let hash_final_w = take hash_word_length hashw in
+    bytes_of_words hash_final_w
+
+-- `hash' a input ()`, for an MD hash: "As defined in the NIST standard; pad, then update,
+-- then finish."
+abbrev pub hash : List ℕ → List ℕ
+hash input =
+    let padding = pad (length input) in
+    finish_md (update_multi init (input ++ padding))
+
+-- SHA-256 of a message (`Spec.Agile.Hash.hash SHA2_256`).
+abbrev pub sha256 : List ℕ → List ℕ
+sha256 input = hash input
