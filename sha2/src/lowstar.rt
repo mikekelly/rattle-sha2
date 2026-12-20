@@ -1,0 +1,46 @@
+// Ported from Cryspen's libcrux, crates/utils/hacl-rs/src/lowstar/endianness.rs (libcrux
+// ba253df469d8), helpers of the Rust that KaRaMeL generated from HACL*. Copyright the HACL* and
+// libcrux authors. Licensed under the Apache License, Version 2.0. Modified for Rattle,
+// 2026-12-20: see docs/PORTING.md.
+
+//! The helpers of `lowstar::endianness` that the SHA-2 code calls.
+
+pub mod endianness {
+    ghost { from Rattle.core.specs.Numbers.Bits use big_endian, of_big_endian };
+
+    /// The u64 whose big-endian bytes are the first 8 of `bytes`.
+    #[inline]
+    pub fn load64_be(bytes: &[u8]) -> u64
+        requires { 8 ≤ length bytes.now }
+        ensures { result ≡ of_big_endian (take 8 bytes.now) }
+    {
+        u64::from_be_bytes([
+            bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7],
+        ])
+    }
+
+    /// Writes the big-endian bytes of `x` to the first 8 of `bytes`.
+    #[inline]
+    pub fn store64_be(bytes: &mut [u8], x: u64)
+        requires { 8 ≤ length bytes.old }
+        ensures { bytes.new ≡ big_endian 8 x ++ drop 8 bytes.old }
+    {
+        let b = x.to_be_bytes();
+        bytes[0] = b[0];
+        bytes[1] = b[1];
+        bytes[2] = b[2];
+        bytes[3] = b[3];
+        bytes[4] = b[4];
+        bytes[5] = b[5];
+        bytes[6] = b[6];
+        bytes[7] = b[7];
+    }
+
+    /// The big-endian bytes of `x`.
+    #[inline]
+    pub fn store128_be(bytes: &mut [u8; 16], x: u128)
+        ensures { bytes.new ≡ big_endian 16 x }
+    {
+        *bytes = x.to_be_bytes();
+    }
+}

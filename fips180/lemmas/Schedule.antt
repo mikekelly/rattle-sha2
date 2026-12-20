@@ -1,0 +1,100 @@
+-- The message schedule as F* builds it, `ws_pre`, read as FIPS 180-4 §6.4.2 step 1 states it:
+-- W_t is M_t for t below 16, and σ1(W_{t−2}) + W_{t−7} + σ0(W_{t−15}) + W_{t−16} for t from
+-- 16 to 79. F* writes word t at step t of `repeati 80`, from 80 zeros, reading only words
+-- that earlier steps wrote; these lemmas show that later steps leave word t alone.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from native.Bool use ltb, ltb-eq-false_iff, ltb-eq-true_iff
+from native.List use get_or, get_or-set-ne, get_or-set_same, length, length-replicate, length-set, replicate, set
+from std.Bool use Bool, cond, false, true
+from std.List use List
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+from Rattle.fips180.specs.Sha2 use add_mod, repeati, sigma0, sigma1, ws_pre, ws_pre_inner
+
+-- The steps of the schedule so far.
+abbrev pub steps : List ℕ → ℕ → List ℕ
+steps block n = repeati n (ws_pre_inner block) (replicate 80 0)
+
+-- The word that step t writes, at index t.
+abbrev pub ws_val : List ℕ → ℕ → List ℕ → ℕ
+ws_val block t ws =
+    cond (ltb t 16) (get_or block t 0)
+      (add_mod (add_mod (add_mod (sigma1 (get_or ws (t - 2) 0)) (get_or ws (t - 7) 0))
+        (sigma0 (get_or ws (t - 15) 0))) (get_or ws (t - 16) 0))
+
+cond-set : (c : Bool) (ws : List ℕ) (t a b : ℕ) → cond c (set ws t a) (set ws t b) ≡ set ws t (cond c a b)
+cond-set true ws t a b = refl
+cond-set false ws t a b = refl
+
+-- Each step writes one word, at its own index.
+pub inner-is-set : (block : List ℕ) (t : ℕ) (ws : List ℕ) → ws_pre_inner block t ws ≡ set ws t (ws_val block t ws)
+inner-is-set block t ws = cond-set (ltb t 16) ws t _ _
+
+pub length-steps : (block : List ℕ) (n : ℕ) → length (steps block n) ≡ 80
+length-steps block zero = length-replicate 80 0
+length-steps block (suc n) =
+    ap length (inner-is-set block n (steps block n))
+      ∙ length-set (steps block n) n (ws_val block n (steps block n))
+      ∙ length-steps block n
+
+-- Later steps leave word s as step s wrote it.
+pub stable : (block : List ℕ) (n s : ℕ) → s < n → get_or (steps block n) s 0 ≡ get_or (steps block (suc s)) s 0
+stable block zero s lt = absurd omega
+stable block (suc n) s lt =
+    let cases : (s < n) ⊎ (s ≡ n) = omega in
+    elim cases [
+      inl l ↦
+        ap (λ X. get_or X s 0) (inner-is-set block n (steps block n))
+          ∙ get_or-set-ne (steps block n) n s (ws_val block n (steps block n)) 0 (λ e. absurd omega)
+          ∙ stable block n s l
+    | inr e ↦ ap (λ m. get_or (steps block (suc m)) s 0) (sym e)
+    ]
+
+pub at-own : (block : List ℕ) (t : ℕ) → t < 80 → get_or (steps block (suc t)) t 0 ≡ ws_val block t (steps block t)
+at-own block t lt =
+    ap (λ X. get_or X t 0) (inner-is-set block t (steps block t))
+      ∙ get_or-set_same (steps block t) t (ws_val block t (steps block t)) 0 (omega (length-steps block t))
+
+-- Word t of the whole schedule is what step t wrote.
+pub ws-at : (block : List ℕ) (t : ℕ) → t < 80 → get_or (ws_pre block) t 0 ≡ ws_val block t (steps block t)
+ws-at block t lt = stable block 80 t lt ∙ at-own block t lt
+
+-- What step n reads below n is the whole schedule's.
+pub steps-ws : (block : List ℕ) (n s : ℕ) → s < n → n ≤ 80 → get_or (steps block n) s 0 ≡ get_or (ws_pre block) s 0
+steps-ws block n s lt le = stable block n s lt ∙ sym (stable block 80 s (omega))
+
+pub length-ws : (block : List ℕ) → length (ws_pre block) ≡ 80
+length-ws block = length-steps block 80
+
+-- §6.4.2 step 1, for t below 16: W_t = M_t.
+pub ws-low : (block : List ℕ) (t : ℕ) → t < 16 → get_or (ws_pre block) t 0 ≡ get_or block t 0
+ws-low block t lt =
+    let e : ltb t 16 ≡ true = (ltb-eq-true_iff t 16).1 lt in
+    let X = steps block t in
+    ws-at block t (omega)
+      ∙ ap (λ c. cond c (get_or block t 0)
+          (add_mod (add_mod (add_mod (sigma1 (get_or X (t - 2) 0)) (get_or X (t - 7) 0))
+            (sigma0 (get_or X (t - 15) 0))) (get_or X (t - 16) 0))) e
+
+-- §6.4.2 step 1, for t from 16 to 79.
+pub ws-high : (block : List ℕ) (t : ℕ) → 16 ≤ t → t < 80 →
+    get_or (ws_pre block) t 0
+      ≡ add_mod (add_mod (add_mod (sigma1 (get_or (ws_pre block) (t - 2) 0)) (get_or (ws_pre block) (t - 7) 0))
+          (sigma0 (get_or (ws_pre block) (t - 15) 0))) (get_or (ws_pre block) (t - 16) 0)
+ws-high block t le lt =
+    let e : ltb t 16 ≡ false = (ltb-eq-false_iff t 16).1 le in
+    let X = steps block t in
+    let r2 = steps-ws block t (t - 2) (omega) (omega) in
+    let r7 = steps-ws block t (t - 7) (omega) (omega) in
+    let r15 = steps-ws block t (t - 15) (omega) (omega) in
+    let r16 = steps-ws block t (t - 16) (omega) (omega) in
+    let body = add_mod (add_mod (add_mod (sigma1 (get_or X (t - 2) 0)) (get_or X (t - 7) 0))
+        (sigma0 (get_or X (t - 15) 0))) (get_or X (t - 16) 0) in
+    let step : cond (ltb t 16) (get_or block t 0) body ≡ body = ap (λ c. cond c (get_or block t 0) body) e in
+    ws-at block t lt
+      ∙ step
+      ∙ ap (λ w. add_mod (add_mod (add_mod (sigma1 w) (get_or X (t - 7) 0)) (sigma0 (get_or X (t - 15) 0))) (get_or X (t - 16) 0)) r2
+      ∙ ap (λ w. add_mod (add_mod (add_mod (sigma1 (get_or (ws_pre block) (t - 2) 0)) w) (sigma0 (get_or X (t - 15) 0))) (get_or X (t - 16) 0)) r7
+      ∙ ap (λ w. add_mod (add_mod (add_mod (sigma1 (get_or (ws_pre block) (t - 2) 0)) (get_or (ws_pre block) (t - 7) 0)) (sigma0 w)) (get_or X (t - 16) 0)) r15
+      ∙ ap (λ w. add_mod (add_mod (add_mod (sigma1 (get_or (ws_pre block) (t - 2) 0)) (get_or (ws_pre block) (t - 7) 0)) (sigma0 (get_or (ws_pre block) (t - 15) 0))) w) r16

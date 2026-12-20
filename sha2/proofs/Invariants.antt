@@ -1,0 +1,22 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.sha2.crate.given use hacl-sha512_update-given, hacl-ws_next-given
+from Rattle.sha2.specs.Code use round, schedule, window, ws_next_inner
+from Rattle.fips180.specs.Sha2 use repeati
+from RattleGenerated.Prelude use ◌*◌, ◌+◌, ◌<◌, ◌≡◌
+
+-- The window after i0 steps of ws_next.
+abbrev pub hacl-ws_next {𝓁} : hacl-ws_next-given {𝓁, _}
+hacl-ws_next = record {
+  loop-i0 = λ now. now.ws.old ≡ repeati now.i0 ws_next_inner now.args.ws.old;
+}
+
+-- Before group i, the state has had 16i of the twin's 80 rounds, and the window holds words
+-- 16i to 16i + 15 of the twin's schedule; within the group, 16i + i0 rounds.
+abbrev pub hacl-sha512_update {𝓁} : hacl-sha512_update-given {𝓁, _}
+hacl-sha512_update = record {
+  loop-i = λ now. (now.hash.old ≡ repeati (16 * now.i) (round (schedule now.b.now)) now.args.hash.old)
+    × (now.i < 5 → now.ws ≡ window (schedule now.b.now) now.i);
+  loop-i0 = λ now. now.hash.old ≡ repeati (16 * now.i + now.i0) (round (schedule now.b.now)) now.args.hash.old;
+}

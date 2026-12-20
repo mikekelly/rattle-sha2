@@ -1,0 +1,9 @@
+//! SHA-384, SHA-512 (FIPS 180-4) and HMAC-SHA-384 and HMAC-SHA-512 (RFC 2104, FIPS 198-1),
+//! ported from HACL*'s SHA-2 and HMAC as Cryspen's libcrux ships them.
+
+#![targets("x86_64-linux")]
+#![total]
+
+mod fstar;
+mod lowstar;
+mod hacl;

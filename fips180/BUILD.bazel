@@ -1,0 +1,10 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+# The twin: FIPS 180-4's SHA-384 and SHA-512, and HMAC over them (RFC 2104, FIPS 198-1), in AnTT
+# (specs/), transliterated from HACL*'s F* specifications, which the contracts of //sha2 cite.
+# lemmas/ holds facts about the twin that cite no goal, and its known-answer tests.
+rattle_library(
+    name = "fips180",
+    deps = ["@rattle//library/std"],
+    visibility = ["//visibility:public"],
+)

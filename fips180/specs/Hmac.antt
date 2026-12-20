@@ -1,0 +1,43 @@
+-- HMAC (RFC 2104, FIPS 198-1) over SHA-384 and SHA-512.
+--
+-- A transliteration of HACL*'s Spec.Agile.HMAC.fst(i) at commit f557259007db
+-- (third_party/hacl-star/; copyright the HACL* authors, Apache License 2.0, see NOTICE), with
+-- the hash of Sha2.antt. Each definition was read against RFC 2104 §2 and FIPS 198-1 §4;
+-- docs/SPEC-REVIEW.md has the comparison.
+--
+-- It imports only AnTT's own libraries, and Sha2.antt.
+
+from Prim.Native.Nat use bit_xor, ℕ, ◌-◌
+from native.Bool use leb
+from native.List use length, replicate
+from std.Bool use cond
+from std.List use List, map, ◌++◌
+from Rattle.fips180.specs.Sha2 use Alg, SHA2_384, SHA2_512, block_length, hash
+
+-- `wrap a key`: the key as one block. A key longer than a block is hashed first (RFC 2104 §2,
+-- FIPS 198-1 §4 steps 1 to 3), and the result is padded with zero bytes to the block length.
+abbrev pub wrap : Alg → List ℕ → List ℕ
+wrap a key =
+    let key0 = cond (leb (length key) block_length) key (hash a key) in
+    let paddingLength = block_length - length key0 in
+    key0 ++ replicate paddingLength 0
+
+-- `xor x v`: each byte of v, exclusive-or x (`Spec.Loops.seq_map (logxor x) v`).
+abbrev pub xor : ℕ → List ℕ → List ℕ
+xor x v = map (λ b. bit_xor x b) v
+
+-- `hmac a key data`: H((K ⊕ opad) ‖ H((K ⊕ ipad) ‖ text)), with ipad the byte 0x36 and opad the
+-- byte 0x5c repeated (RFC 2104 §2; FIPS 198-1 §4 steps 4 to 9). `data` is a reserved word in
+-- AnTT, so the twin calls the message `text`, as RFC 2104 does.
+abbrev pub hmac : Alg → List ℕ → List ℕ → List ℕ
+hmac a key text =
+    let k = wrap a key in
+    let h1 = hash a (xor 0x36 k ++ text) in
+    let h2 = hash a (xor 0x5c k ++ h1) in
+    h2
+
+abbrev pub hmac_sha384 : List ℕ → List ℕ → List ℕ
+hmac_sha384 key text = hmac SHA2_384 key text
+
+abbrev pub hmac_sha512 : List ℕ → List ℕ → List ℕ
+hmac_sha512 key text = hmac SHA2_512 key text

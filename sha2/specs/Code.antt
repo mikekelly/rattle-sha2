@@ -1,0 +1,36 @@
+-- Functions on the code's own arrangement of the computation, which the contracts of its
+-- internal steps cite. Each is proved, in proofs/, to agree with the twin.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌
+from native.List use drop, get_or, set, take
+from std.List use List
+from Rattle.fips180.specs.Sha2 use add_mod, k384_512, repeati, shuffle_core_pre, sigma0, sigma1, words_of_bytes, ws_pre
+
+-- HACL*'s `ws_next_inner i ws` (Hacl.Spec.SHA2): word i of the window of 16 becomes the next
+-- word of the schedule, computed from words i + 14, i + 9, i + 1 and i of the window, modulo
+-- 16, as they stand.
+abbrev pub ws_next_inner : ℕ → List ℕ → List ℕ
+ws_next_inner i ws =
+    let t16 = get_or ws i 0 in
+    let t15 = get_or ws ((i + 1) % 16) 0 in
+    let t7 = get_or ws ((i + 9) % 16) 0 in
+    let t2 = get_or ws ((i + 14) % 16) 0 in
+    let s1 = sigma1 t2 in
+    let s0 = sigma0 t15 in
+    set ws i (add_mod (add_mod (add_mod s1 t7) s0) t16)
+
+-- HACL*'s `ws_next`: the 16 steps, so that the window holds the schedule's next 16 words.
+abbrev pub ws_next : List ℕ → List ℕ
+ws_next ws = repeati 16 ws_next_inner ws
+
+-- Words 16i to 16i + 15 of a schedule: what the window holds in round group i.
+abbrev pub window : List ℕ → ℕ → List ℕ
+window w i = take 16 (drop (16 * i) w)
+
+-- The twin's schedule of the block that `sha512_update` reads: the first 128 bytes of b.
+abbrev pub schedule : List ℕ → List ℕ
+schedule b = ws_pre (words_of_bytes 16 (take 128 b))
+
+-- Round t of the twin's `shuffle`, with the schedule ws.
+abbrev pub round : List ℕ → ℕ → List ℕ → List ℕ
+round ws t h = shuffle_core_pre (get_or k384_512 t 0) (get_or ws t 0) h

@@ -1,0 +1,33 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Schedule ⦃this_target : ThisTarget⦄ where
+
+-- The window of the message schedule: one step of `ws_next` is the twin-side `ws_next_inner`.
+
+from Rattle.sha2.crate.needs use hacl-ws_next-loop-i0-preserved-goal
+from Rattle.sha2.crate.proofs.Words use get-of, sigma0-code, sigma1-code
+from Rattle.sha2.specs.Code use ws_next_inner
+from Rattle.fips180.specs.Sha2 use add_mod, repeati, sigma0, sigma1
+from Prim.Native.Nat use suc, ℕ, ◌%◌, ◌+◌, ◌^◌
+from native.List use get_or, set
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+pub hacl-ws_next-loop-i0-preserved {𝓁} : hacl-ws_next-loop-i0-preserved-goal {𝓁}
+hacl-ws_next-loop-i0-preserved known =
+    let ws = known.loop-i0.ws in
+    let i = known.loop-i0.i0 in
+    let ws0 = known.args.ws.old in
+    let wrap : (i + 1) % 2 ^ 32 ≡ suc i = omega (known.loop-i0-test.is) in
+    let g16 = get-of ws i known.element-ws.value known.element-ws.is in
+    let g15 = get-of ws ((i + 1) % 16) known.element-ws-2.value known.element-ws-2.is in
+    let g7 = get-of ws ((i + 9) % 16) known.element-ws-3.value known.element-ws-3.is in
+    let g2 = get-of ws ((i + 14) % 16) known.element-ws-4.value known.element-ws-4.is in
+    let s1 = known.s1.is ∙ sigma1-code known.element-ws-4.value in
+    let s0 = known.s0.is ∙ sigma0-code known.element-ws-2.value in
+    let v : known.wrapping_add-ws.result
+        ≡ add_mod (add_mod (add_mod (sigma1 (get_or ws ((i + 14) % 16) 0)) (get_or ws ((i + 9) % 16) 0))
+            (sigma0 (get_or ws ((i + 1) % 16) 0))) (get_or ws i 0) =
+        grind_qf only (g16, g15, g7, g2, s1, s0, known.wrapping_add.ensures.value,
+          known.wrapping_add-2.ensures.value, known.wrapping_add-ws.ensures.value) in
+    ap (λ x. set ws i x) v
+      ∙ ap (ws_next_inner i) known.loop-i0.invariant
+      ∙ ap (λ n. repeati n ws_next_inner ws0) (sym wrap)

@@ -1,0 +1,49 @@
+-- Facts about words and lists that cite no goal: the code's rotations are the twin's, and an
+-- element that the code reads is the twin's `get_or`.
+
+from Prim.Native.Nat use bit_and, bit_or, bit_xor, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌
+from RattleGenerated.Prelude use Option, Some
+from native.Bits use bit_or_comm
+from native.List use get_elem?, get_elem?-eq-get_or, get_or, length
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
+from std.List use List
+from std.Path use ap, ap₂, refl, sym, ◌∙◌, ◌≡◌
+from Rattle.fips180.specs.Sha2 use Sigma0, Sigma1, sigma0, sigma1
+
+-- What `xs[i]` read is `get_or xs i 0`.
+pub get-of : (l : List ℕ) (i v : ℕ) → get_elem? l i ≡ Some v → get_or l i 0 ≡ v
+get-of l i v e = cc (e, get_elem?-eq-get_or l 0 (at_bound l i e))
+
+-- libcrux writes ROTR^r(x) as `x << (64 - r) | x >> r`; the twin, after F*, as
+-- `logor (shift_right x r) (shift_left x (64 - r))`.
+pub Sigma0-code : (x : ℕ) →
+    bit_xor (bit_or (x * 2 ^ 36 % 2 ^ 64) (x / 2 ^ 28))
+      (bit_xor (bit_or (x * 2 ^ 30 % 2 ^ 64) (x / 2 ^ 34)) (bit_or (x * 2 ^ 25 % 2 ^ 64) (x / 2 ^ 39)))
+    ≡ Sigma0 x
+Sigma0-code x =
+    ap₂ bit_xor (bit_or_comm (x * 2 ^ 36 % 2 ^ 64) (x / 2 ^ 28))
+      (ap₂ bit_xor (bit_or_comm (x * 2 ^ 30 % 2 ^ 64) (x / 2 ^ 34)) (bit_or_comm (x * 2 ^ 25 % 2 ^ 64) (x / 2 ^ 39)))
+
+pub Sigma1-code : (x : ℕ) →
+    bit_xor (bit_or (x * 2 ^ 50 % 2 ^ 64) (x / 2 ^ 14))
+      (bit_xor (bit_or (x * 2 ^ 46 % 2 ^ 64) (x / 2 ^ 18)) (bit_or (x * 2 ^ 23 % 2 ^ 64) (x / 2 ^ 41)))
+    ≡ Sigma1 x
+Sigma1-code x =
+    ap₂ bit_xor (bit_or_comm (x * 2 ^ 50 % 2 ^ 64) (x / 2 ^ 14))
+      (ap₂ bit_xor (bit_or_comm (x * 2 ^ 46 % 2 ^ 64) (x / 2 ^ 18)) (bit_or_comm (x * 2 ^ 23 % 2 ^ 64) (x / 2 ^ 41)))
+
+pub sigma0-code : (x : ℕ) →
+    bit_xor (bit_or (x * 2 ^ 63 % 2 ^ 64) (x / 2 ^ 1))
+      (bit_xor (bit_or (x * 2 ^ 56 % 2 ^ 64) (x / 2 ^ 8)) (x / 2 ^ 7))
+    ≡ sigma0 x
+sigma0-code x =
+    ap₂ bit_xor (bit_or_comm (x * 2 ^ 63 % 2 ^ 64) (x / 2 ^ 1))
+      (ap (λ y. bit_xor y (x / 2 ^ 7)) (bit_or_comm (x * 2 ^ 56 % 2 ^ 64) (x / 2 ^ 8)))
+
+pub sigma1-code : (x : ℕ) →
+    bit_xor (bit_or (x * 2 ^ 45 % 2 ^ 64) (x / 2 ^ 19))
+      (bit_xor (bit_or (x * 2 ^ 3 % 2 ^ 64) (x / 2 ^ 61)) (x / 2 ^ 6))
+    ≡ sigma1 x
+sigma1-code x =
+    ap₂ bit_xor (bit_or_comm (x * 2 ^ 45 % 2 ^ 64) (x / 2 ^ 19))
+      (ap (λ y. bit_xor y (x / 2 ^ 6)) (bit_or_comm (x * 2 ^ 3 % 2 ^ 64) (x / 2 ^ 61)))
