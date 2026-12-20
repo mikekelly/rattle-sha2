@@ -1,0 +1,441 @@
+//! A test driver for `sha2`, as a proved program. It links the library into a whole program,
+//! whose executable Rattle's verdict proves to refine its MIR. Its own parsing and printing have
+//! no functional contract; the tests check them.
+//!
+//! Each line of input is one request, and gets one line of output, in lowercase hex. ALG is
+//! `384` or `512`. MSG, KEY and SEED are hex (an even number of digits, either case), or `-`
+//! for no bytes. CHUNKS is pieces of hex split by `:`, each of which may be empty (so an empty
+//! CHUNKS is one empty piece); `-` is not a piece.
+//! - `sha ALG MSG` prints the hash of MSG, by `sha384` or `sha512`;
+//! - `stream ALG CHUNKS` prints the hash of the pieces joined, fed one `update` each to a new
+//!   `Sha384` or `Sha512`;
+//! - `steps ALG CHUNKS` does the same, but calls `digest` after each `update`, and prints each
+//!   of those digests, split by single spaces: the hash of the message so far, each time;
+//! - `reset ALG CHUNKS` does the same as `stream`, on a state that first absorbed 200 bytes
+//!   and gave a digest, and was then `reset`;
+//! - `hmac ALG KEY MSG` prints the HMAC of MSG under KEY, by `hmac_sha384` or `hmac_sha512`;
+//! - `repeat ALG MSG COUNT` prints the hash of MSG repeated COUNT times, fed one `update`
+//!   each to a new `Sha384` or `Sha512`; COUNT is a decimal below 10^9;
+//! - `monte ALG SEED` prints the 100 checkpoints of the SHAVS Monte Carlo test from SEED (a
+//!   digest's length), split by single spaces: each is MD_1002 of 1,000 steps from MD_0 =
+//!   MD_1 = MD_2 = the seed, with MD_i = H(MD_{i-3} ‖ MD_{i-2} ‖ MD_{i-1}), and the next seed;
+//! - `monte-alt ALG SEED` does the same for ACVP's "alternate" Monte Carlo test, whose
+//!   messages MD_{i-3} ‖ MD_{i-2} ‖ MD_{i-1} are cut or padded with zero bytes to the
+//!   length of the first seed.
+//!
+//! Fields are split by single spaces. Empty lines are skipped. At a malformed line it stops,
+//! with exit status 2. The input is UTF-8 text: a line that is not valid UTF-8 is an input
+//! error, like any other, and gives status 1, as does an output error.
+
+#![targets("x86_64-linux")]
+#![total]
+
+/// Reading and writing the protocol's text. None of it makes a system call.
+mod text {
+    /// The value of a hex digit.
+    pub fn hex_value(c: u8) -> Option<u8>
+        ensures { elim result [ Some v ↦ v < 16 | None ↦ ⊤ ] }
+    {
+        if c >= b'0' && c <= b'9' {
+            Some(c - b'0')
+        } else if c >= b'a' && c <= b'f' {
+            Some(c - b'a' + 10)
+        } else if c >= b'A' && c <= b'F' {
+            Some(c - b'A' + 10)
+        } else {
+            None
+        }
+    }
+
+    /// Bytes from hex digits, or `-` for no bytes.
+    pub fn field(text: &[u8]) -> Option<Vec<u8>> {
+        if same(text, b"-") {
+            return Some(Vec::new());
+        }
+        unhex(text)
+    }
+
+    /// Bytes from hex digits, two to a byte.
+    pub fn unhex(text: &[u8]) -> Option<Vec<u8>> {
+        let mut out = Vec::new();
+        if text.len() % 2 != 0 {
+            return None;
+        }
+        let mut i: usize = 0;
+        while i < text.len() {
+            let high = match hex_value(text[i]) {
+                Some(v) => v,
+                None => return None,
+            };
+            let low = match hex_value(text[i + 1]) {
+                Some(v) => v,
+                None => return None,
+            };
+            out.push(high * 16 + low);
+            i += 2;
+        }
+        Some(out)
+    }
+
+    fn digit(n: u8) -> u8
+        requires { n < 16 }
+    {
+        if n < 10 {
+            b'0' + n
+        } else {
+            b'a' + (n - 10)
+        }
+    }
+
+    /// Appends the bytes in hex.
+    pub fn push_hex(out: &mut Vec<u8>, bytes: &[u8]) {
+        for &b in bytes {
+            out.push(digit(b / 16));
+            out.push(digit(b % 16));
+        }
+    }
+
+    /// The pieces of `text` between each `sep`: one more than there are separators.
+    pub fn split(text: &[u8], sep: u8) -> Vec<Vec<u8>> {
+        let mut parts = Vec::new();
+        let mut part = Vec::new();
+        for &c in text {
+            if c == sep {
+                parts.push(part);
+                part = Vec::new();
+            } else {
+                part.push(c);
+            }
+        }
+        parts.push(part);
+        parts
+    }
+
+    /// A decimal number below 10^9.
+    pub fn number(text: &[u8]) -> Option<usize> {
+        if text.is_empty() {
+            return None;
+        }
+        let mut n: usize = 0;
+        for &c in text {
+            if c < b'0' || c > b'9' || n >= 100_000_000 {
+                return None;
+            }
+            n = n * 10 + (c - b'0') as usize;
+        }
+        Some(n)
+    }
+
+    pub fn same(a: &[u8], b: &[u8]) -> bool {
+        a == b
+    }
+
+    pub fn copied(bytes: &[u8]) -> Vec<u8> {
+        let mut out = Vec::new();
+        out.extend_from_slice(bytes);
+        out
+    }
+}
+
+/// Hashing a request with `sha2`.
+mod hashing {
+    use super::text;
+
+    /// The hash of `data`, by the one-shot function.
+    pub fn hash(wide: bool, data: &[u8]) -> Vec<u8> {
+        if wide {
+            let mut out = [0u8; 64];
+            sha2::sha512(data, &mut out);
+            text::copied(&out)
+        } else {
+            let mut out = [0u8; 48];
+            sha2::sha384(data, &mut out);
+            text::copied(&out)
+        }
+    }
+
+    /// The HMAC of `data` under `key`.
+    pub fn hmac(wide: bool, key: &[u8], data: &[u8]) -> Vec<u8> {
+        if wide {
+            let mut out = [0u8; 64];
+            sha2::hmac_sha512(key, data, &mut out);
+            text::copied(&out)
+        } else {
+            let mut out = [0u8; 48];
+            sha2::hmac_sha384(key, data, &mut out);
+            text::copied(&out)
+        }
+    }
+
+    /// 200 bytes: 5, 18, 31, and so on, mod 256.
+    fn junk() -> Vec<u8> {
+        let mut out = Vec::new();
+        let mut byte: u8 = 5;
+        for _i in 0usize..200 {
+            out.push(byte);
+            byte = byte.wrapping_add(13);
+        }
+        out
+    }
+
+    /// The pieces fed to a new state, or one that was used and `reset` if `after_reset`. With
+    /// `each`, the digest after each piece, else after the last; None if an `update` refuses.
+    pub fn streamed(wide: bool, chunks: &[Vec<u8>], each: bool, after_reset: bool) -> Option<Vec<u8>> {
+        let mut out = Vec::new();
+        if wide {
+            let mut state = sha2::Sha512::new();
+            if after_reset {
+                if !state.update(junk().as_slice()) {
+                    return None;
+                }
+                let mut ignored = [0u8; 64];
+                state.digest(&mut ignored);
+                state.reset();
+            }
+            let mut first = true;
+            for chunk in chunks {
+                if !state.update(chunk.as_slice()) {
+                    return None;
+                }
+                if each {
+                    let mut md = [0u8; 64];
+                    state.digest(&mut md);
+                    if !first {
+                        out.push(b' ');
+                    }
+                    text::push_hex(&mut out, &md);
+                    first = false;
+                }
+            }
+            if !each {
+                let mut md = [0u8; 64];
+                state.digest(&mut md);
+                text::push_hex(&mut out, &md);
+            }
+        } else {
+            let mut state = sha2::Sha384::new();
+            if after_reset {
+                if !state.update(junk().as_slice()) {
+                    return None;
+                }
+                let mut ignored = [0u8; 48];
+                state.digest(&mut ignored);
+                state.reset();
+            }
+            let mut first = true;
+            for chunk in chunks {
+                if !state.update(chunk.as_slice()) {
+                    return None;
+                }
+                if each {
+                    let mut md = [0u8; 48];
+                    state.digest(&mut md);
+                    if !first {
+                        out.push(b' ');
+                    }
+                    text::push_hex(&mut out, &md);
+                    first = false;
+                }
+            }
+            if !each {
+                let mut md = [0u8; 48];
+                state.digest(&mut md);
+                text::push_hex(&mut out, &md);
+            }
+        }
+        Some(out)
+    }
+
+    /// The hash of `data` repeated `count` times, an `update` each; None if one refuses.
+    pub fn repeated(wide: bool, data: &[u8], count: usize) -> Option<Vec<u8>> {
+        let mut out = Vec::new();
+        if wide {
+            let mut state = sha2::Sha512::new();
+            for _i in 0usize..count {
+                if !state.update(data) {
+                    return None;
+                }
+            }
+            let mut md = [0u8; 64];
+            state.digest(&mut md);
+            text::push_hex(&mut out, &md);
+        } else {
+            let mut state = sha2::Sha384::new();
+            for _i in 0usize..count {
+                if !state.update(data) {
+                    return None;
+                }
+            }
+            let mut md = [0u8; 48];
+            state.digest(&mut md);
+            text::push_hex(&mut out, &md);
+        }
+        Some(out)
+    }
+
+    /// `m` cut, or padded with zero bytes, to `size` bytes.
+    fn fitted(m: &[u8], size: usize) -> Vec<u8> {
+        let mut out = Vec::new();
+        for k in 0usize..size {
+            if k < m.len() {
+                out.push(m[k]);
+            } else {
+                out.push(0u8);
+            }
+        }
+        out
+    }
+
+    /// SHAVS's Monte Carlo test: 100 checkpoints, in hex, split by spaces. With `fit`,
+    /// ACVP's alternate one: each message is cut or padded with zeros to the seed's length.
+    pub fn monte(wide: bool, seed: &[u8], fit: bool) -> Vec<u8> {
+        let mut out = Vec::new();
+        let size = seed.len();
+        let mut s = text::copied(seed);
+        for j in 0usize..100 {
+            let mut a = text::copied(s.as_slice());
+            let mut b = text::copied(s.as_slice());
+            let mut c = text::copied(s.as_slice());
+            for _i in 3usize..1003 {
+                let mut m = Vec::new();
+                m.extend_from_slice(a.as_slice());
+                m.extend_from_slice(b.as_slice());
+                m.extend_from_slice(c.as_slice());
+                let md = if fit {
+                    hash(wide, fitted(m.as_slice(), size).as_slice())
+                } else {
+                    hash(wide, m.as_slice())
+                };
+                a = b;
+                b = c;
+                c = md;
+            }
+            if j > 0 {
+                out.push(b' ');
+            }
+            text::push_hex(&mut out, c.as_slice());
+            s = c;
+        }
+        out
+    }
+}
+
+/// The line to print for one line of input, or None if it is malformed.
+fn answer(line: &[u8]) -> Option<Vec<u8>> {
+    let mut text = line;
+    if !text.is_empty() && text[text.len() - 1] == b'\n' {
+        text = text.split_at(text.len() - 1).0;
+    }
+    if text.is_empty() {
+        return Some(Vec::new());
+    }
+    let fields = text::split(text, b' ');
+    if fields.len() < 3 {
+        return None;
+    }
+    let wide = if text::same(fields[1].as_slice(), b"512") {
+        true
+    } else if text::same(fields[1].as_slice(), b"384") {
+        false
+    } else {
+        return None;
+    };
+    let command = fields[0].as_slice();
+    let mut out = Vec::new();
+    if fields.len() == 3 && text::same(command, b"sha") {
+        let msg = match text::field(fields[2].as_slice()) {
+            Some(bytes) => bytes,
+            None => return None,
+        };
+        text::push_hex(&mut out, hashing::hash(wide, msg.as_slice()).as_slice());
+    } else if fields.len() == 4 && text::same(command, b"hmac") {
+        let key = match text::field(fields[2].as_slice()) {
+            Some(bytes) => bytes,
+            None => return None,
+        };
+        let msg = match text::field(fields[3].as_slice()) {
+            Some(bytes) => bytes,
+            None => return None,
+        };
+        text::push_hex(&mut out, hashing::hmac(wide, key.as_slice(), msg.as_slice()).as_slice());
+    } else if fields.len() == 4 && text::same(command, b"repeat") {
+        let msg = match text::field(fields[2].as_slice()) {
+            Some(bytes) => bytes,
+            None => return None,
+        };
+        let count = match text::number(fields[3].as_slice()) {
+            Some(n) => n,
+            None => return None,
+        };
+        out = match hashing::repeated(wide, msg.as_slice(), count) {
+            Some(bytes) => bytes,
+            None => return None,
+        };
+    } else if fields.len() == 3 && (text::same(command, b"monte") || text::same(command, b"monte-alt")) {
+        let seed = match text::field(fields[2].as_slice()) {
+            Some(bytes) => bytes,
+            None => return None,
+        };
+        out = hashing::monte(wide, seed.as_slice(), text::same(command, b"monte-alt"));
+    } else if fields.len() == 3
+        && (text::same(command, b"stream") || text::same(command, b"steps") || text::same(command, b"reset"))
+    {
+        let mut chunks = Vec::new();
+        for part in text::split(fields[2].as_slice(), b':') {
+            match text::unhex(part.as_slice()) {
+                Some(bytes) => chunks.push(bytes),
+                None => return None,
+            }
+        }
+        let each = text::same(command, b"steps");
+        let after_reset = text::same(command, b"reset");
+        out = match hashing::streamed(wide, chunks.as_slice(), each, after_reset) {
+            Some(bytes) => bytes,
+            None => return None,
+        };
+    } else {
+        return None;
+    }
+    out.push(b'\n');
+    Some(out)
+}
+
+/// Standard input and output.
+mod serving {
+    use std::io::{self, BufWriter, Write};
+
+    /// Answers each line until the input ends. Ok(false) if a line was malformed.
+    #[unconfined]
+    #[partial]
+    pub fn serve() -> io::Result<bool> {
+        let input = io::stdin();
+        let mut output = BufWriter::new(io::stdout());
+        let mut line = String::new();
+        loop {
+            line.clear();
+            if input.read_line(&mut line)? == 0 {
+                break;
+            }
+            match super::answer(line.as_bytes()) {
+                Some(text) => output.write_all(text.as_slice())?,
+                None => {
+                    output.flush()?;
+                    return Ok(false);
+                }
+            }
+            output.flush()?;
+        }
+        output.flush()?;
+        Ok(true)
+    }
+}
+
+#[unconfined]
+#[partial]
+fn main() -> u8 {
+    match serving::serve() {
+        Ok(true) => 0,
+        Ok(false) => 2,
+        Err(_) => 1,
+    }
+}

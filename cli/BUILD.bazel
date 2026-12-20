@@ -1,0 +1,13 @@
+load("@rattle//bazel:rules.bzl", "rattle_binary")
+
+# The test driver, as a proved whole program with what it calls in //sha2: its verdict says
+# that the executable refines the program's MIR. It reads requests on stdin and prints answers.
+rattle_binary(
+    name = "sha2cli",
+    deps = [
+        "//sha2",
+        "@rattle//library/std",
+    ],
+    o3 = True,
+    whole_program = True,
+)
