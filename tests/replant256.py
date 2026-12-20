@@ -1,0 +1,60 @@
+"""Re-measures the SHA-256 planted bugs in a disposable copy (final review finding 3), one JSON
+line per bug: the revision, what `tools/b build //fips180 //sha2` said, and (for bugs in the
+code) what the tests said on a driver built there without proofs.
+
+    git -C ../rattle-sha2 worktree add --detach ../rattle-sha2-plant sha256
+    cp user.bazelrc ../rattle-sha2-plant/
+    python3 -I tests/replant256.py ../rattle-sha2-plant results.jsonl M6 M7 …
+
+Run from this worktree: tests/mutations256.py refuses to write anywhere but the disposable copy.
+"""
+import json
+import pathlib
+import subprocess
+import sys
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+TWIN_ONLY = {"M10"}
+TESTS = [["cavp.py"], ["acvp.py"], ["differential.py", "4000", "1"], ["differential.py", "4000", "2"], ["protocol.py"]]
+
+
+def run(cmd, cwd, timeout=7200):
+    p = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, timeout=timeout)
+    return p.returncode, p.stdout + p.stderr
+
+
+def main():
+    target = pathlib.Path(sys.argv[1]).resolve()
+    out = pathlib.Path(sys.argv[2])
+    if target == ROOT:
+        raise SystemExit("the disposable copy must not be this worktree")
+    rev = subprocess.run(["git", "-C", str(target), "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+    for bug in sys.argv[3:]:
+        run(["git", "checkout", "--", "."], target)
+        rc, text = run([sys.executable, "-I", str(ROOT / "tests" / "mutations256.py"), bug, str(target)], ROOT)
+        if rc != 0:
+            out.open("a").write(json.dumps({"bug": bug, "rev": rev, "applied": False, "why": text[-300:]}) + "\n")
+            continue
+        rc, text = run(["tools/b", "build", "//fips180", "//sha2"], target)
+        keep = [l.strip() for l in text.splitlines() if l.startswith("error") or l.lstrip().startswith("goal ")][:4]
+        rec = {"bug": bug, "rev": rev, "applied": True, "proof_build_rc": rc, "proof_refusal": keep}
+        if bug not in TWIN_ONLY:
+            run([sys.executable, "-I", str(ROOT / "tests" / "mutations256.py"), "unproved", str(target)], ROOT)
+            rc2, _ = run(["tools/b", "build", "//cli:sha2cli"], target)
+            rec["unproved_driver_rc"] = rc2
+            if rc2 == 0:
+                rec["tests"] = {}
+                binary = str(target / "bazel-bin" / "cli" / "sha2cli")
+                for t in TESTS:
+                    rc3, text3 = run([sys.executable, "-I", str(ROOT / "tests" / t[0]), binary] + t[1:], ROOT)
+                    lines = [l for l in text3.splitlines() if l.strip()]
+                    rec["tests"][" ".join(t)] = {"rc": rc3, "summary": lines[-2:]}
+        else:
+            rec["tests"] = "code unchanged"
+        run(["git", "checkout", "--", "."], target)
+        out.open("a").write(json.dumps(rec) + "\n")
+        print(bug, "proof rc", rc, flush=True)
+
+
+if __name__ == "__main__":
+    main()
