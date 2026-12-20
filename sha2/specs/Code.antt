@@ -7,6 +7,7 @@ from std.Bool use cond, ◌&&◌
 from native.List use drop, get_or, length, set, take
 from std.List use List
 from std.Path use ◌≡◌
+from Rattle.sha2.types use hacl-state_64
 from Rattle.fips180.specs.Sha2 use Alg, init, update_multi, add_mod, k384_512, repeati, shuffle_core_pre, sigma0, sigma1, words_of_bytes, ws_pre
 
 -- HACL*'s `ws_next_inner i ws` (Hacl.Spec.SHA2): word i of the window of 16 becomes the next
@@ -55,3 +56,7 @@ absorbed a bs buf total m =
     (total ≡ length m)
     × (bs ≡ update_multi (init a) (take (length m - buffered (length m)) m))
     × (take (buffered (length m)) buf ≡ drop (length m - buffered (length m)) m)
+
+-- The same, of the state as one value.
+abbrev pub Absorbed : Alg → hacl-state_64 → List ℕ → Type 0
+Absorbed a s m = absorbed a s.block_state s.buf s.total_len m

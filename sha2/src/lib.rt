@@ -1,5 +1,14 @@
-//! SHA-384, SHA-512 (FIPS 180-4) and HMAC-SHA-384 and HMAC-SHA-512 (RFC 2104, FIPS 198-1),
+//! SHA-384 and SHA-512 (FIPS 180-4), and HMAC-SHA-384 and HMAC-SHA-512 (RFC 2104, FIPS 198-1),
 //! ported from HACL*'s SHA-2 and HMAC as Cryspen's libcrux ships them.
+//!
+//! - `sha384(data, out)`, `sha512(data, out)`: the hash of `data`.
+//! - `hmac_sha384(key, data, out)`, `hmac_sha512(key, data, out)`: the MAC of `data` under
+//!   `key`, a key of any length.
+//! - `Sha384` and `Sha512`: a hash fed a piece at a time, with `new`, `update`, `digest` and
+//!   `reset`.
+//!
+//! Each is proved to compute the twin of HACL*'s F* specification, `fips180/specs/`. These
+//! are the library's whole interface: the modules that implement them are private.
 
 #![targets("x86_64-linux")]
 #![total]
@@ -8,3 +17,124 @@ mod fstar;
 mod lowstar;
 mod hacl;
 mod hmac;
+
+ghost { use Rattle.fips180.specs.Sha2 as fips };
+ghost { use Rattle.fips180.specs.Hmac as hmac_spec };
+
+/// SHA-384 of `data`, into `out`.
+pub fn sha384(data: &[u8], out: &mut [u8; 48])
+    ensures { out.new ≡ fips.sha384 data.now }
+{
+    hacl::hash_384(&mut out[0usize..48usize], data)
+}
+
+/// SHA-512 of `data`, into `out`.
+pub fn sha512(data: &[u8], out: &mut [u8; 64])
+    ensures { out.new ≡ fips.sha512 data.now }
+{
+    hacl::hash_512(&mut out[0usize..64usize], data)
+}
+
+/// HMAC-SHA-384 of `data` under `key`, into `out`. The key may have any length.
+pub fn hmac_sha384(key: &[u8], data: &[u8], out: &mut [u8; 48])
+    ensures { out.new ≡ hmac_spec.hmac_sha384 key.now data.now }
+{
+    hmac::compute_sha2_384(&mut out[0usize..48usize], key, data)
+}
+
+/// HMAC-SHA-512 of `data` under `key`, into `out`. The key may have any length.
+pub fn hmac_sha512(key: &[u8], data: &[u8], out: &mut [u8; 64])
+    ensures { out.new ≡ hmac_spec.hmac_sha512 key.now data.now }
+{
+    hmac::compute_sha2_512(&mut out[0usize..64usize], key, data)
+}
+
+/// SHA-384 of a message fed a piece at a time. Its contracts say what it holds by
+/// `specs.Absorbed`: after `new` or `reset` it has absorbed the empty message, `update`
+/// appends to what it has absorbed, and `digest` gives the hash of that.
+#[derive(Drop)]
+pub struct Sha384 {
+    state: hacl::state_64,
+}
+
+impl Sha384 {
+    pub fn new() -> Sha384
+        ensures { specs.Absorbed fips.SHA2_384 result.state [] }
+    {
+        Sha384 { state: hacl::malloc_384() }
+    }
+
+    /// Absorbs `data`. Returns false, and changes nothing, if the message would pass
+    /// 2^64 - 1 bytes.
+    pub fn update(&mut self, data: &[u8]) -> bool
+        ensures fits { (result ≡ true) ↔ (self.old.state.total_len + length data.now < 2 ^ 64) }
+        ensures kept { result ≡ false → self.new ≡ self.old }
+        ensures absorbs {
+            (m : List ℕ) → result ≡ true →
+            specs.Absorbed fips.SHA2_384 self.old.state m → specs.Absorbed fips.SHA2_384 self.new.state (m ++ data.now)
+        }
+    {
+        match hacl::update_384(&mut self.state, data) {
+            hacl::error_code::Success => true,
+            _ => false,
+        }
+    }
+
+    /// SHA-384 of what was absorbed, into `out`. The state is unchanged.
+    pub fn digest(&self, out: &mut [u8; 48])
+        ensures { (m : List ℕ) → specs.Absorbed fips.SHA2_384 self.now.state m → out.new ≡ fips.sha384 m }
+    {
+        hacl::digest_384(&self.state, &mut out[0usize..48usize])
+    }
+
+    /// Back to the empty message.
+    pub fn reset(&mut self)
+        ensures { specs.Absorbed fips.SHA2_384 self.new.state [] }
+    {
+        hacl::reset_384(&mut self.state)
+    }
+}
+
+/// SHA-512 of a message fed a piece at a time, as `Sha384`.
+#[derive(Drop)]
+pub struct Sha512 {
+    state: hacl::state_64,
+}
+
+impl Sha512 {
+    pub fn new() -> Sha512
+        ensures { specs.Absorbed fips.SHA2_512 result.state [] }
+    {
+        Sha512 { state: hacl::malloc_512() }
+    }
+
+    /// Absorbs `data`. Returns false, and changes nothing, if the message would pass
+    /// 2^64 - 1 bytes.
+    pub fn update(&mut self, data: &[u8]) -> bool
+        ensures fits { (result ≡ true) ↔ (self.old.state.total_len + length data.now < 2 ^ 64) }
+        ensures kept { result ≡ false → self.new ≡ self.old }
+        ensures absorbs {
+            (m : List ℕ) → result ≡ true →
+            specs.Absorbed fips.SHA2_512 self.old.state m → specs.Absorbed fips.SHA2_512 self.new.state (m ++ data.now)
+        }
+    {
+        match hacl::update_512(&mut self.state, data) {
+            hacl::error_code::Success => true,
+            _ => false,
+        }
+    }
+
+    /// SHA-512 of what was absorbed, into `out`. The state is unchanged.
+    pub fn digest(&self, out: &mut [u8; 64])
+        ensures { (m : List ℕ) → specs.Absorbed fips.SHA2_512 self.now.state m → out.new ≡ fips.sha512 m }
+    {
+        hacl::digest_512(&self.state, &mut out[0usize..64usize])
+    }
+
+    /// Back to the empty message.
+    pub fn reset(&mut self)
+        ensures { specs.Absorbed fips.SHA2_512 self.new.state [] }
+    {
+        hacl::reset_512(&mut self.state)
+    }
+}
