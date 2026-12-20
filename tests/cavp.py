@@ -5,7 +5,8 @@
 - SHAVS (shabytetestvectors.zip), for SHA-384 and SHA-512: every ShortMsg and LongMsg vector,
   by the one-shot function (`sha`) and again by the streaming type (`stream`), with the
   message cut into 1 to 6 random pieces, some empty; and each Monte Carlo test (`monte`), whose
-  100 checkpoints must all agree.
+  100 checkpoints must all agree. For SHA-256, which is one-shot only: every ShortMsg and
+  LongMsg vector by `sha 256`, and its Monte Carlo test.
 - HMAC (hmactestvectors.zip, HMAC.rsp), the sections [L=48] (HMAC-SHA-384) and [L=64]
   (HMAC-SHA-512): every vector, by `hmac`, compared on its first Tlen bytes, as the file's
   MACs are truncated to Tlen.
@@ -36,8 +37,16 @@ def main():
                 lines.append(f"stream {alg} {chunks(pieces(msg, rng))}")
                 wanted.append(md)
                 labels.append(f"{name} Len={record['Len']} streamed")
+    sha256 = 0
+    for kind in ("ShortMsg", "LongMsg"):
+        name = f"SHA256{kind}.rsp"
+        for record in nist.rsp(name):
+            lines.append(f"sha 256 {hx(nist.message(record))}")
+            wanted.append(record["MD"])
+            labels.append(f"{name} Len={record['Len']} one-shot")
+            sha256 += 1
     monte = []
-    for alg in ("384", "512"):
+    for alg in ("256", "384", "512"):
         name = f"SHA{alg}Monte.rsp"
         records = list(nist.rsp(name))
         seed = records[0]["Seed"]
@@ -63,7 +72,8 @@ def main():
     algs = {"48": "384", "64": "512"}
     out = [digest(o, algs[label.split("L=")[1].split()[0]])[: len(w)] if label.startswith("HMAC.rsp") else o
            for o, w, label in zip(out, wanted, labels)]
-    print(f"SHAVS: {len(lines) - len(monte) - hmacs} hash requests, {len(monte)} Monte Carlo tests; HMAC.rsp: {hmacs} requests")
+    print(f"SHAVS: {len(lines) - len(monte) - hmacs} hash requests ({sha256} of them SHA-256), "
+          f"{len(monte)} Monte Carlo tests; HMAC.rsp: {hmacs} requests")
     check("CAVP", lines, wanted, out, labels)
 
 

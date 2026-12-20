@@ -2,7 +2,10 @@
 
     python3 -I tests/differential.py bazel-bin/cli/sha2cli [COUNT] [SEED]
 
-COUNT random requests (default 4,000), from a seeded generator (default seed 1). Message
+COUNT random requests (default 4,000), from a seeded generator (default seed 1), and then, as
+many again, one-shot SHA-256 requests, whose lengths cluster near SHA-256's padding
+boundaries (0, 55, 56, 63 and 64 bytes past a block of 64, and multiples of 64) as well as at
+random up to 1,000 bytes. Message
 lengths cluster near the padding's boundaries: 0, 111 and 112 bytes past a block (where the
 padding needs a second block), and multiples of 128, as well as at random up to a few blocks.
 Each request picks one of:
@@ -27,6 +30,15 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from driver import answers, check, chunks, hx  # noqa: E402
 
 ALGS = {"384": hashlib.sha384, "512": hashlib.sha512}
+
+
+def length256(rng):
+    kind = rng.random()
+    if kind < 0.5:
+        return rng.randint(0, 8) * 64 + rng.choice([0, 1, 54, 55, 56, 57, 62, 63])
+    if kind < 0.6:
+        return rng.choice([0, 1, 55, 56, 63, 64, 65, 119, 120, 127, 128, 129])
+    return rng.randint(0, 1000)
 
 
 def length(rng):
@@ -89,6 +101,12 @@ def main():
             lines.append(f"hmac {alg} {hx(key)} {hx(msg)}")
             wanted.append(hmac.new(key, msg, h).hexdigest())
         labels.append(f"request {n} ({kind} {alg}, {len(msg)} bytes)")
+    for n in range(count):
+        msg = rng.randbytes(length256(rng))
+        lines.append(f"sha 256 {hx(msg)}")
+        wanted.append(hashlib.sha256(msg).hexdigest())
+        labels.append(f"request {count + n} (sha 256, {len(msg)} bytes)")
+    kinds["sha 256"] = count
     out = answers(binary, lines)
     print("requests: " + ", ".join(f"{k} {v}" for k, v in sorted(kinds.items())))
     check("differential", lines, wanted, out, labels)

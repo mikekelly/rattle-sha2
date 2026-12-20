@@ -6,7 +6,8 @@ line that is not valid UTF-8 is an input error, with exit status 1.
 
 Each malformed line is sent between two well-formed ones. Among them: hex of odd length, a
 digit that is not hex, a field missing or extra, two spaces, a trailing or leading space, an
-unknown command or algorithm, `-` inside CHUNKS, a seed for `monte` that is not a digest's
+unknown command or algorithm, SHA-256 with a command other than `sha`, `monte` and
+`monte-alt` (it is one-shot only), `-` inside CHUNKS, a seed for `monte` that is not a digest's
 length, and counts for `repeat` that are empty, signed, not decimal, or 10^9 and over. Lines that are not valid UTF-8 must stop the driver
 with exit status 1 after one answer; valid UTF-8 that is not ASCII is merely malformed. It
 also checks that empty lines are skipped, that the last line needs no newline, that hex
@@ -27,6 +28,7 @@ GOOD = "sha 384 616263"
 OUT = hashlib.sha384(b"abc").hexdigest()
 EMPTY384 = hashlib.sha384(b"").hexdigest()
 EMPTY512 = hashlib.sha512(b"").hexdigest()
+EMPTY256 = hashlib.sha256(b"").hexdigest()
 
 
 def malformed_lines():
@@ -40,7 +42,11 @@ def malformed_lines():
               "reset 512 6162:g0"]
     lines += ["sha 384", "sha 384 61 62", "sha", "hmac 384 61", "hmac 512 61 62 63", "stream 384",
               "monte 384", "monte 384 61 62", "repeat 384 61", "repeat 384 61 1 1", "steps 384 61 62"]
-    lines += ["sha 256 616263", "sha 3840 616263", "sha 38 616263", "SHA 384 616263",
+    lines += ["stream 256 616263", "steps 256 61", "reset 256 61", "hmac 256 61 62",
+              "repeat 256 61 1", "sha 256 616", "sha 256 6g", "sha 256", "sha 256 61 62",
+              "monte 256 " + "00" * 31, "monte 256 " + "00" * 33, "monte 256 " + "00" * 48,
+              "monte 256 -", "monte-alt 256 0", "sha 0256 616263", "sha 2560 616263"]
+    lines += ["sha 3840 616263", "sha 38 616263", "SHA 384 616263",
               "sha384 616263", "hash 384 616263", "sha 384  616263", "sha  384 616263",
               "sha 384 616263 ", " sha 384 616263", "sha 384 616263\r", "x", " ", "512 sha 61"]
     lines += ["monte 512 00", "monte 384 -", "monte 384 " + "00" * 47, "monte 384 " + "00" * 49,
@@ -87,6 +93,9 @@ def main():
           " ".join([EMPTY384, EMPTY384, hashlib.sha384(b"a").hexdigest()]),
           hmac.new(b"", b"", hashlib.sha384).hexdigest()],
          "no bytes, by - and by empty CHUNKS, and repeat 0"),
+        (["sha 256 -", "sha 256 616263", "sha 256 ABCDEF0A1B2C3D4E5F"],
+         [EMPTY256, hashlib.sha256(b"abc").hexdigest(), hashlib.sha256(upper).hexdigest()],
+         "SHA-256: no bytes, abc, and upper-case hex"),
     ]
     for lines, want, name in checks:
         status, out = driver.run(binary, lines)

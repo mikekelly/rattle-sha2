@@ -3,10 +3,11 @@
 //! no functional contract; the tests check them.
 //!
 //! Each line of input is one request, and gets one line of output, in lowercase hex. ALG is
-//! `384` or `512`. MSG, KEY and SEED are hex (an even number of digits, either case), or `-`
+//! `256`, `384` or `512`; SHA-256 is one-shot only, so `256` is accepted by `sha`, `monte` and
+//! `monte-alt`, and any other command with `256` is malformed. MSG, KEY and SEED are hex (an even number of digits, either case), or `-`
 //! for no bytes. CHUNKS is pieces of hex split by `:`, each of which may be empty (so an empty
 //! CHUNKS is one empty piece); `-` is not a piece.
-//! - `sha ALG MSG` prints the hash of MSG, by `sha384` or `sha512`;
+//! - `sha ALG MSG` prints the hash of MSG, by `sha256`, `sha384` or `sha512`;
 //! - `stream ALG CHUNKS` prints the hash of the pieces joined, fed one `update` each to a new
 //!   `Sha384` or `Sha512`;
 //! - `steps ALG CHUNKS` does the same, but calls `digest` after each `update`, and prints each
@@ -17,7 +18,7 @@
 //! - `repeat ALG MSG COUNT` prints the hash of MSG repeated COUNT times, fed one `update`
 //!   each to a new `Sha384` or `Sha512`; COUNT is a decimal below 10^9;
 //! - `monte ALG SEED` prints the 100 checkpoints of the SHAVS Monte Carlo test from SEED, which
-//!   must be a digest's length (48 bytes for 384, 64 for 512), split by single spaces: each is MD_1002 of 1,000 steps from MD_0 =
+//!   must be a digest's length (32 bytes for 256, 48 for 384, 64 for 512), split by single spaces: each is MD_1002 of 1,000 steps from MD_0 =
 //!   MD_1 = MD_2 = the seed, with MD_i = H(MD_{i-3} ‖ MD_{i-2} ‖ MD_{i-1}), and the next seed;
 //! - `monte-alt ALG SEED` does the same for ACVP's "alternate" Monte Carlo test, from a seed
 //!   of any length, whose messages MD_{i-3} ‖ MD_{i-2} ‖ MD_{i-1} are cut or padded with zero
@@ -167,6 +168,26 @@ mod hashing {
         }
     }
 
+    /// SHA-256 of `data`, or None if it is longer than `sha256` takes, 2^61 - 1 bytes.
+    pub fn hash256(data: &[u8]) -> Option<Vec<u8>> {
+        if data.len() > 0x1fff_ffff_ffff_ffffusize {
+            return None;
+        }
+        let mut out = [0u8; 32];
+        sha2::sha256(data, &mut out);
+        Some(text::copied(&out))
+    }
+
+    /// The hash of `data` by the algorithm `alg` (256, 384 or 512), one-shot; None if SHA-256
+    /// refuses its length.
+    pub fn one_shot(alg: usize, data: &[u8]) -> Option<Vec<u8>> {
+        if alg == 256 {
+            hash256(data)
+        } else {
+            Some(hash(alg == 512, data))
+        }
+    }
+
     /// 200 bytes: 5, 18, 31, and so on, mod 256.
     fn junk() -> Vec<u8> {
         let mut out = Vec::new();
@@ -288,7 +309,7 @@ mod hashing {
 
     /// SHAVS's Monte Carlo test: 100 checkpoints, in hex, split by spaces. With `fit`,
     /// ACVP's alternate one: each message is cut or padded with zeros to the seed's length.
-    pub fn monte(wide: bool, seed: &[u8], fit: bool) -> Vec<u8> {
+    pub fn monte(alg: usize, seed: &[u8], fit: bool) -> Option<Vec<u8>> {
         let mut out = Vec::new();
         let size = seed.len();
         let mut s = text::copied(seed);
@@ -301,10 +322,14 @@ mod hashing {
                 m.extend_from_slice(a.as_slice());
                 m.extend_from_slice(b.as_slice());
                 m.extend_from_slice(c.as_slice());
-                let md = if fit {
-                    hash(wide, fitted(m.as_slice(), size).as_slice())
+                let hashed = if fit {
+                    one_shot(alg, fitted(m.as_slice(), size).as_slice())
                 } else {
-                    hash(wide, m.as_slice())
+                    one_shot(alg, m.as_slice())
+                };
+                let md = match hashed {
+                    Some(bytes) => bytes,
+                    None => return None,
                 };
                 a = b;
                 b = c;
@@ -316,7 +341,7 @@ mod hashing {
             text::push_hex(&mut out, c.as_slice());
             s = c;
         }
-        out
+        Some(out)
     }
 }
 
@@ -333,21 +358,32 @@ fn answer(line: &[u8]) -> Option<Vec<u8>> {
     if fields.len() < 3 {
         return None;
     }
-    let wide = if text::same(fields[1].as_slice(), b"512") {
-        true
+    let alg: usize = if text::same(fields[1].as_slice(), b"512") {
+        512
     } else if text::same(fields[1].as_slice(), b"384") {
-        false
+        384
+    } else if text::same(fields[1].as_slice(), b"256") {
+        256
     } else {
         return None;
     };
+    let wide = alg == 512;
     let command = fields[0].as_slice();
+    let one_shot_only = text::same(command, b"sha") || text::same(command, b"monte") || text::same(command, b"monte-alt");
+    if alg == 256 && !one_shot_only {
+        return None;
+    }
     let mut out = Vec::new();
     if fields.len() == 3 && text::same(command, b"sha") {
         let msg = match text::field(fields[2].as_slice()) {
             Some(bytes) => bytes,
             None => return None,
         };
-        text::push_hex(&mut out, hashing::hash(wide, msg.as_slice()).as_slice());
+        let md = match hashing::one_shot(alg, msg.as_slice()) {
+            Some(bytes) => bytes,
+            None => return None,
+        };
+        text::push_hex(&mut out, md.as_slice());
     } else if fields.len() == 4 && text::same(command, b"hmac") {
         let key = match text::field(fields[2].as_slice()) {
             Some(bytes) => bytes,
@@ -377,11 +413,20 @@ fn answer(line: &[u8]) -> Option<Vec<u8>> {
             None => return None,
         };
         let fit = text::same(command, b"monte-alt");
-        let digest_len: usize = if wide { 64 } else { 48 };
+        let digest_len: usize = if alg == 512 {
+            64
+        } else if alg == 384 {
+            48
+        } else {
+            32
+        };
         if !fit && seed.len() != digest_len {
             return None;
         }
-        out = hashing::monte(wide, seed.as_slice(), fit);
+        out = match hashing::monte(alg, seed.as_slice(), fit) {
+            Some(bytes) => bytes,
+            None => return None,
+        };
     } else if fields.len() == 3
         && (text::same(command, b"stream") || text::same(command, b"steps") || text::same(command, b"reset"))
     {

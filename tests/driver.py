@@ -44,9 +44,9 @@ def chunks(parts):
 
 
 def digest(line, alg):
-    """The driver's answer, which must be exactly one whole digest in lowercase hex (96 digits
-    for 384, 128 for 512), before a test compares a truncation of it."""
-    size = {"384": 96, "512": 128}[alg]
+    """The driver's answer, which must be exactly one whole digest in lowercase hex (64 digits
+    for 256, 96 for 384, 128 for 512), before a test compares a truncation of it."""
+    size = {"256": 64, "384": 96, "512": 128}[alg]
     if len(line) != size or any(c not in "0123456789abcdef" for c in line):
         raise SystemExit(f"FAIL: the answer {line[:140]!r} is not {size} lowercase hex digits")
     return line
