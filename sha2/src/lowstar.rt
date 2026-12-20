@@ -3,10 +3,33 @@
 // libcrux authors. Licensed under the Apache License, Version 2.0. Modified for Rattle,
 // 2026-12-20: see docs/PORTING.md.
 
-//! The helpers of `lowstar::endianness` that the SHA-2 code calls.
+//! The helpers of `lowstar::endianness` that the SHA-2 code calls: 64-bit loads and stores for
+//! SHA-384 and SHA-512, 32-bit ones for SHA-256, and the 64-bit store of SHA-256's length.
 
 pub mod endianness {
     ghost { from Rattle.core.specs.Numbers.Bits use big_endian, of_big_endian };
+
+    /// The u32 whose big-endian bytes are the first 4 of `bytes`.
+    #[inline]
+    pub fn load32_be(bytes: &[u8]) -> u32
+        requires { 4 ≤ length bytes.now }
+        ensures { result ≡ of_big_endian (take 4 bytes.now) }
+    {
+        u32::from_be_bytes([bytes[0], bytes[1], bytes[2], bytes[3]])
+    }
+
+    /// Writes the big-endian bytes of `x` to the first 4 of `bytes`.
+    #[inline]
+    pub fn store32_be(bytes: &mut [u8], x: u32)
+        requires { 4 ≤ length bytes.old }
+        ensures { bytes.new ≡ big_endian 4 x ++ drop 4 bytes.old }
+    {
+        let b = x.to_be_bytes();
+        bytes[0] = b[0];
+        bytes[1] = b[1];
+        bytes[2] = b[2];
+        bytes[3] = b[3];
+    }
 
     /// The u64 whose big-endian bytes are the first 8 of `bytes`.
     #[inline]

@@ -1,6 +1,7 @@
-//! SHA-384 and SHA-512 (FIPS 180-4), and HMAC-SHA-384 and HMAC-SHA-512 (RFC 2104, FIPS 198-1),
+//! SHA-256, SHA-384 and SHA-512 (FIPS 180-4), and HMAC-SHA-384 and HMAC-SHA-512 (RFC 2104, FIPS 198-1),
 //! ported from HACL*'s SHA-2 and HMAC as Cryspen's libcrux ships them.
 //!
+//! - `sha256(data, out)`: the SHA-256 hash of `data`, a message of at most 2^61 - 1 bytes.
 //! - `sha384(data, out)`, `sha512(data, out)`: the hash of `data`.
 //! - `hmac_sha384(key, data, out)`, `hmac_sha512(key, data, out)`: the MAC of `data` under
 //!   `key`, a key of any length.
@@ -16,10 +17,21 @@
 mod fstar;
 mod lowstar;
 mod hacl;
+mod hacl256;
 mod hmac;
 
 ghost { use Rattle.fips180.specs.Sha2 as fips };
 ghost { use Rattle.fips180.specs.Hmac as hmac_spec };
+ghost { use Rattle.fips180.specs.Sha256 as fips256 };
+
+/// SHA-256 of `data`, into `out`. FIPS 180-4 hashes messages of fewer than 2^64 bits, so
+/// `data` may have at most 2^61 - 1 bytes, whose length in bits the padding writes in 64 bits.
+pub fn sha256(data: &[u8], out: &mut [u8; 32])
+    requires { length data.now ≤ 2 ^ 61 - 1 }
+    ensures { out.new ≡ fips256.sha256 data.now }
+{
+    hacl256::hash_256(&mut out[0usize..32usize], data)
+}
 
 /// SHA-384 of `data`, into `out`.
 pub fn sha384(data: &[u8], out: &mut [u8; 48])

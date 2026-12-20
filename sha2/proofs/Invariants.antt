@@ -4,12 +4,16 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 from Rattle.sha2.crate.given use
     hmac-compute_sha2_384-given, hmac-compute_sha2_512-given,
     hacl-sha384_finish-given, hacl-sha512_finish-given, hacl-sha512_update-given, hacl-sha512_update_nblocks-given,
-    hacl-ws_next-given
+    hacl-ws_next-given,
+    hacl256-sha256_finish-given, hacl256-sha256_update-given, hacl256-sha256_update_nblocks-given,
+    hacl256-ws_next-given
 from Rattle.sha2.specs.Code use round, schedule, window, ws_next_inner
 from Rattle.fips180.specs.Sha2 use bytes_of_words, repeati, update_multi
 from native.List use take
 from RattleGenerated.Prelude use bit_xor, ℕ, ◌*◌, ◌+◌, ◌<◌, ◌≡◌, ◌≤◌
 from native.List use get_or
+from Rattle.sha2.specs.Code256 use round256, schedule256, window256, ws_next_inner256
+from Rattle.fips180.specs.Sha256 use repeati as repeati256, update_multi as update_multi256, bytes_of_words as bytes_of_words256
 
 -- The window after i0 steps of ws_next.
 abbrev pub hacl-ws_next {𝓁} : hacl-ws_next-given {𝓁, _}
@@ -59,4 +63,31 @@ hmac-compute_sha2_512 = record {
     × ((k : ℕ) → now.i ≤ k → k < 128 → get_or now.ipad k 0 ≡ 54);
   loop-i-2 = λ now. ((k : ℕ) → k < now.i → get_or now.opad k 0 ≡ bit_xor 92 (get_or now.key_block k 0))
     × ((k : ℕ) → now.i ≤ k → k < 128 → get_or now.opad k 0 ≡ 92);
+}
+
+-- SHA-256: the window after i0 steps of ws_next.
+abbrev pub hacl256-ws_next {𝓁} : hacl256-ws_next-given {𝓁, _}
+hacl256-ws_next = record {
+  loop-i0 = λ now. now.ws.old ≡ repeati256 now.i0 ws_next_inner256 now.args.ws.old;
+}
+
+-- Before group i, the state has had 16i of the twin's 64 rounds, and the window holds words
+-- 16i to 16i + 15 of the twin's schedule; within the group, 16i + i0 rounds.
+abbrev pub hacl256-sha256_update {𝓁} : hacl256-sha256_update-given {𝓁, _}
+hacl256-sha256_update = record {
+  loop-i = λ now. (now.hash.old ≡ repeati256 (16 * now.i) (round256 (schedule256 now.b.now)) now.args.hash.old)
+    × (now.i < 4 → now.ws ≡ window256 (schedule256 now.b.now) now.i);
+  loop-i0 = λ now. now.hash.old ≡ repeati256 (16 * now.i + now.i0) (round256 (schedule256 now.b.now)) now.args.hash.old;
+}
+
+-- The blocks so far.
+abbrev pub hacl256-sha256_update_nblocks {𝓁} : hacl256-sha256_update_nblocks-given {𝓁, _}
+hacl256-sha256_update_nblocks = record {
+  loop-i = λ now. now.st.old ≡ update_multi256 now.args.st.old (take (64 * now.i) now.b.now);
+}
+
+-- The words stored so far, as bytes.
+abbrev pub hacl256-sha256_finish {𝓁} : hacl256-sha256_finish-given {𝓁, _}
+hacl256-sha256_finish = record {
+  loop-i = λ now. take (4 * now.i) now.hbuf ≡ bytes_of_words256 (take now.i now.st.now);
 }

@@ -1,0 +1,40 @@
+-- Facts about 32-bit words that cite no goal: the SHA-256 code's rotations are the twin's.
+
+from Prim.Native.Nat use bit_and, bit_or, bit_xor, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌
+from native.Bits use bit_or_comm
+from std.Path use ap, ap₂, refl, sym, ◌∙◌, ◌≡◌
+from Rattle.fips180.specs.Sha256 use Sigma0, Sigma1, sigma0, sigma1
+
+-- libcrux writes ROTR^r(x) as `x << (32 - r) | x >> r`; the twin, after F*, as
+-- `logor (shift_right x r) (shift_left x (32 - r))`.
+pub Sigma0-code256 : (x : ℕ) →
+    bit_xor (bit_or (x * 2 ^ 30 % 2 ^ 32) (x / 2 ^ 2))
+      (bit_xor (bit_or (x * 2 ^ 19 % 2 ^ 32) (x / 2 ^ 13)) (bit_or (x * 2 ^ 10 % 2 ^ 32) (x / 2 ^ 22)))
+    ≡ Sigma0 x
+Sigma0-code256 x =
+    ap₂ bit_xor (bit_or_comm (x * 2 ^ 30 % 2 ^ 32) (x / 2 ^ 2))
+      (ap₂ bit_xor (bit_or_comm (x * 2 ^ 19 % 2 ^ 32) (x / 2 ^ 13)) (bit_or_comm (x * 2 ^ 10 % 2 ^ 32) (x / 2 ^ 22)))
+
+pub Sigma1-code256 : (x : ℕ) →
+    bit_xor (bit_or (x * 2 ^ 26 % 2 ^ 32) (x / 2 ^ 6))
+      (bit_xor (bit_or (x * 2 ^ 21 % 2 ^ 32) (x / 2 ^ 11)) (bit_or (x * 2 ^ 7 % 2 ^ 32) (x / 2 ^ 25)))
+    ≡ Sigma1 x
+Sigma1-code256 x =
+    ap₂ bit_xor (bit_or_comm (x * 2 ^ 26 % 2 ^ 32) (x / 2 ^ 6))
+      (ap₂ bit_xor (bit_or_comm (x * 2 ^ 21 % 2 ^ 32) (x / 2 ^ 11)) (bit_or_comm (x * 2 ^ 7 % 2 ^ 32) (x / 2 ^ 25)))
+
+pub sigma0-code256 : (x : ℕ) →
+    bit_xor (bit_or (x * 2 ^ 25 % 2 ^ 32) (x / 2 ^ 7))
+      (bit_xor (bit_or (x * 2 ^ 14 % 2 ^ 32) (x / 2 ^ 18)) (x / 2 ^ 3))
+    ≡ sigma0 x
+sigma0-code256 x =
+    ap₂ bit_xor (bit_or_comm (x * 2 ^ 25 % 2 ^ 32) (x / 2 ^ 7))
+      (ap (λ y. bit_xor y (x / 2 ^ 3)) (bit_or_comm (x * 2 ^ 14 % 2 ^ 32) (x / 2 ^ 18)))
+
+pub sigma1-code256 : (x : ℕ) →
+    bit_xor (bit_or (x * 2 ^ 15 % 2 ^ 32) (x / 2 ^ 17))
+      (bit_xor (bit_or (x * 2 ^ 13 % 2 ^ 32) (x / 2 ^ 19)) (x / 2 ^ 10))
+    ≡ sigma1 x
+sigma1-code256 x =
+    ap₂ bit_xor (bit_or_comm (x * 2 ^ 15 % 2 ^ 32) (x / 2 ^ 17))
+      (ap (λ y. bit_xor y (x / 2 ^ 10)) (bit_or_comm (x * 2 ^ 13 % 2 ^ 32) (x / 2 ^ 19)))

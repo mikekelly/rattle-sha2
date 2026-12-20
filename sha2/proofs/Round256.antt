@@ -1,0 +1,29 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Round256 ⦃this_target : ThisTarget⦄ where
+
+-- One round of SHA-256 (`shuffle_core`) is the twin's `shuffle_core_pre`.
+
+from Rattle.sha2.crate.needs use hacl256-shuffle_core-returns-goal
+from Rattle.sha2.crate.proofs.Words use get-of
+from Rattle.sha2.crate.proofs.Words256 use Sigma0-code256, Sigma1-code256
+from Rattle.fips180.specs.Sha256 use shuffle_core_pre
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+pub hacl256-shuffle_core-returns {𝓁} : hacl256-shuffle_core-returns-goal {𝓁}
+hacl256-shuffle_core-returns known =
+    let h = known.args.hash.old in
+    let ga = get-of h 0 known.element-hash.value known.element-hash.is in
+    let gb = get-of h 1 known.element-hash-2.value known.element-hash-2.is in
+    let gc = get-of h 2 known.element-hash-3.value known.element-hash-3.is in
+    let gd = get-of h 3 known.element-hash-4.value known.element-hash-4.is in
+    let ge = get-of h 4 known.element-hash-5.value known.element-hash-5.is in
+    let gf = get-of h 5 known.element-hash-6.value known.element-hash-6.is in
+    let gg = get-of h 6 known.element-hash-7.value known.element-hash-7.is in
+    let gh = get-of h 7 known.element-hash-8.value known.element-hash-8.is in
+    let s1 = Sigma1-code256 known.element-hash-5.value in
+    let s0 = Sigma0-code256 known.element-hash.value in
+    grind_qf only (known.end-hash, ga, gb, gc, gd, ge, gf, gg, gh, s1, s0,
+      known.wrapping_add.ensures.value, known.wrapping_add-2.ensures.value,
+      known.wrapping_add-3.ensures.value, known.wrapping_add-t1.ensures.value,
+      known.wrapping_add-t2.ensures.value, known.wrapping_add-a1.ensures.value,
+      known.wrapping_add-e1.ensures.value)

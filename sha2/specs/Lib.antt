@@ -1,3 +1,5 @@
 -- What the contracts of src/ name, as `specs.NAME`, beyond the twin.
 pub mod Code
+pub mod Code256
 pub from Code use *
+pub from Code256 use *

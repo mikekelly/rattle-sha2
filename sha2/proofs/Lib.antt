@@ -6,8 +6,11 @@ from native.Bits use bit_laws
 from native.List use elements
 
 pub mod Words
+pub mod Words256
 pub mod Round
+pub mod Round256
 pub mod Schedule
+pub mod Schedule256
 pub mod Window
 pub mod Bytes
 pub mod Block
