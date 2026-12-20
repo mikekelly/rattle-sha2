@@ -1,18 +1,25 @@
-"""The planted bugs of docs/PROOFS.md for SHA-256, as exact patches: applies bug N to the
-working tree.
+"""The planted bugs of docs/PROOFS.md for SHA-256, as exact patches, applied to a DISPOSABLE copy
+of the repository (CONVENTIONS.md; rattle-jose builds read this worktree, so it is never
+planted); the shared checkout is refused:
 
-    echo S > PLANTING                     # rattle-jose builds read this worktree: they wait
-    python3 -I tests/mutations256.py N
-    tools/b build //fips180 //sha2        # must fail: record the goal (or KAT) that refuses it
-    # what the tests alone notice: `python3 -I tests/mutations256.py unproved` adds
-    # `proved = False,` to //cli:sha2cli (a build that proves nothing; never committed);
-    # tools/b build //cli:sha2cli, then run tests/cavp.py, acvp.py,
-    # differential.py (seeds 1 and 2) and protocol.py on bazel-bin/cli/sha2cli
-    git checkout -- fips180 sha2 cli && rm PLANTING   # restore, then rebuild
+    git -C ../rattle-sha2 worktree add --detach ../rattle-sha2-plant sha256
+    cp user.bazelrc tools/b ../rattle-sha2-plant/ 2>/dev/null
+    python3 -I tests/mutations256.py N ../rattle-sha2-plant
+    (cd ../rattle-sha2-plant && tools/b build //fips180 //sha2)   # must fail: record what refuses it
+    # what the tests alone notice: `python3 -I tests/mutations256.py unproved ../rattle-sha2-plant`
+    # adds `proved = False,` to //cli:sha2cli there (a build that proves nothing); build
+    # //cli:sha2cli there and run tests/cavp.py, acvp.py, differential.py (seeds 1 and 2) and
+    # protocol.py on its bazel-bin/cli/sha2cli
+    (cd ../rattle-sha2-plant && tools/b clean --expunge && bazel shutdown)
+    git -C ../rattle-sha2 worktree remove --force ../rattle-sha2-plant
 
 Each replacement must match exactly once, or nothing is written. Every bug is expected to fail
 `tools/b build //fips180 //sha2`: M10 (in the twin) through the KATs of
 fips180/lemmas/Kats256.antt, the others through a goal of sha2.
+
+(Historical note: this campaign was first measured in place in this worktree under a marker file,
+before the disposable-copy rule was enforced here; every bug was re-measured in a disposable copy
+on 20 Dec 2026 for the final review, recorded in docs/PROOFS.md.)
 """
 
 import pathlib
@@ -47,29 +54,36 @@ BUGS = {
 UNPROVED = [("cli/BUILD.bazel", '    name = "sha2cli",\n', '    name = "sha2cli",\n    proved = False,\n')]
 
 
-def apply(patches):
+def disposable(arg):
+    """The disposable copy named on the command line; never the shared checkout."""
+    target = pathlib.Path(arg).resolve()
+    if target == ROOT or not (target / CODE).is_file():
+        raise SystemExit(f"DIR must be a disposable copy of the repository, not the shared checkout: {target}")
+    return target
+
+
+def apply(patches, target):
     texts = {}
     for path, old, new in patches:
-        text = texts.get(path) or (ROOT / path).read_text()
+        text = texts.get(path) or (target / path).read_text()
         if text.count(old) != 1:
             raise SystemExit(f"the text to replace occurs {text.count(old)} times in {path}: {old!r}")
         texts[path] = text.replace(old, new)
     for path, text in texts.items():
-        (ROOT / path).write_text(text)
+        (target / path).write_text(text)
 
 
 def main():
-    if len(sys.argv) == 2 and sys.argv[1] == "unproved":
-        apply(UNPROVED)
-        print("added proved = False to //cli:sha2cli (never commit this)")
+    if len(sys.argv) == 3 and sys.argv[1] == "unproved":
+        apply(UNPROVED, disposable(sys.argv[2]))
+        print("added proved = False to //cli:sha2cli in the disposable copy")
         return
-    if len(sys.argv) != 2 or sys.argv[1] not in BUGS:
-        raise SystemExit(f"usage: mutations256.py N, N one of {list(BUGS)}, or `unproved`")
-    if not (ROOT / "PLANTING").exists():
-        raise SystemExit("create the marker file PLANTING first")
+    if len(sys.argv) != 3 or sys.argv[1] not in BUGS:
+        raise SystemExit(f"usage: mutations256.py N DIR, N one of {list(BUGS)}, or `unproved DIR`")
+    target = disposable(sys.argv[2])
     name, patches = BUGS[sys.argv[1]]
-    apply(patches)
-    print(f"planted bug {sys.argv[1]}: {name}")
+    apply(patches, target)
+    print(f"planted bug {sys.argv[1]} in {target}: {name}")
 
 
 if __name__ == "__main__":
