@@ -36,13 +36,34 @@ proof can see.
 
 ## Planted bugs
 
-Each was applied in place by `python3 -I tests/mutations256.py N`, with the marker file
-`PLANTING` present (rattle-jose's builds read this worktree), checked by
-`tools/b build --keep_going //fips180 //sha2`, then, with `proved = False` added to
-`//cli:sha2cli` (a build that proves nothing; never committed), tested by `tests/cavp.py`,
-`acvp.py`, `protocol.py` and `differential.py` (4,000 requests and 4,000 SHA-256 requests,
-seeds 1 and 2), and restored with `git checkout -- fips180 sha2 cli`. On 20 December 2026,
-branch `sha256`. None was caught by neither.
+**Re-measured in a disposable copy (20 December 2026, 22:58 UTC; final review finding 3).** Every
+bug below was applied by `python3 -I tests/mutations256.py N ../rattle-sha2-plant` to a disposable
+worktree of branch `sha256` at `1c948a0` (`git -C ../rattle-sha2 worktree add --detach
+../rattle-sha2-plant sha256`), never to this worktree, by `tests/replant256.py`; checked there by
+`tools/b build //fips180 //sha2`; then, with `proved = False` on `//cli:sha2cli` in the copy only,
+tested by `tests/cavp.py`, `acvp.py`, `differential.py` (seeds 1 and 2) and `protocol.py`; the
+copy and its output base were removed afterwards. The outcomes agree with the first measurement:
+every bug fails the proof build, the same six code bugs fail the tests, and M9b passes every test:
+
+| Bug | Proof build | CAVP / ACVP agree | differential seed 1 / 2 agree | protocol |
+|---|---|---|---|---|
+| M6 | fails (3329325298 expected, 3329325299 found) | 1,705 / 4,264 of 1,835 / 4,777 | 4,000 / 4,000 of 8,000 | 1 failure |
+| M7 | fails (`hacl256-sha256_init` goal `returns`) | 1,705 / 4,264 | 4,000 / 4,000 | 1 failure |
+| M8 | fails (the round's answer) | 1,705 / 4,264 | 4,000 / 4,000 | 1 failure |
+| M9a | fails (`totlen * 2 ^ 0` is not the length in bits) | 1,706 / 4,264 | 4,062 / 4,052 | 1 failure |
+| M9b | fails (7 expected, 8 found, in the last block) | **all agree** | **all agree** | 0 failures |
+| M10 | fails (the KATs) | code unchanged | code unchanged | — |
+| M11 | fails (`omega` at len = 56) | 1,833 / 4,773 | 7,656 / 7,622 | 0 failures |
+| M12 | fails (9 expected, 10 found) | 1,705 / 4,264 | 4,000 / 4,000 | 1 failure |
+
+**First measurement (historical).** The table below records the first campaign, made the same day
+in place in this worktree with the marker file `PLANTING` present (rattle-jose's builds read this
+worktree), before the disposable-copy rule was enforced here: applied by
+`python3 -I tests/mutations256.py N`, checked by `tools/b build --keep_going //fips180 //sha2`,
+then, with `proved = False` added to `//cli:sha2cli` (never committed), tested by
+`tests/cavp.py`, `acvp.py`, `protocol.py` and `differential.py` (4,000 requests and 4,000 SHA-256
+requests, seeds 1 and 2), and restored with `git checkout -- fips180 sha2 cli`. None was caught by
+neither.
 
 | Bug | Where | Caught by |
 |---|---|---|

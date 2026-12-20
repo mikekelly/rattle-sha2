@@ -96,7 +96,7 @@ says that `total_len` is the length of the message absorbed.
 | SHA-256's padding and blocks: `sha256_update_nblocks` is the twin's `update_multi` over whole blocks; `sha256_update_last` is `update_multi` over the last bytes followed by the twin's `pad`, in one block or two, from libcrux's 128-byte buffer, the length in bits written as 8 bytes, exactly for every length up to 2^61 − 1 bytes; the finish is the twin's `finish_md` | **Proved** | `sha2/proofs/Last256.antt`, `Padding256.antt`, `fips180/lemmas/Multi256.antt` |
 | SHA-256's twin schedule `ws_pre`, built as F* builds it, is FIPS 180-4's: word t is M_t for t below 16, and σ1(W_{t−2}) + W_{t−7} + σ0(W_{t−15}) + W_{t−16} for t from 16 to 63 | **Proved** | `fips180/lemmas/Schedule256.antt` |
 | The SHA-256 twin gives the published answers on 9 vectors: SHAVS SHA256ShortMsg at 0, 1, 55, 56, 63 and 64 bytes, SHA256LongMsg's first record (163 bytes), and FIPS 180-4's examples "abc" and the 56-byte two-block message | **Proved**, by `refl`, in `bazel build //fips180` | `fips180/lemmas/Kats256.antt` |
-| The SHA-256 twin says what FIPS 180-4 and HACL*'s F* `Spec.SHA2` (for SHA2_256) say | **Reviewed** line by line, by the C workstream's worker S (Claude Opus 5.5), revision of 20 December 2026 on branch `sha256` | [docs/SPEC-REVIEW.md](docs/SPEC-REVIEW.md), "SHA-256" |
+| The SHA-256 twin says what FIPS 180-4 and HACL*'s F* `Spec.SHA2` (for SHA2_256) say | **Reviewed** line by line (20 December 2026, Claude Opus 5.5), and again in an independent conformance review (GPT-6.3 Astra, read-only), which checked the 64 constants against HACL*'s F* source and libcrux | [docs/SPEC-REVIEW.md](docs/SPEC-REVIEW.md), "SHA-256" |
 | `hmac_sha384` and `hmac_sha512` compute the twin's HMAC, for every key and message: the key block is the twin's `wrap` (the key, or its hash if it is longer than 128 bytes, padded with zeros), the two pads its `xor` with 0x36 and 0x5c, and the inner and outer hashes its `hash` | **Proved** | `sha2/src/hmac.rt`, `sha2/proofs/Hmac.antt`, `HmacSteps.antt`, `Pads.antt` |
 | The streaming types: `new` and `reset` give a state that has absorbed the empty message; `update` succeeds exactly when the total stays below 2^64 bytes, changes nothing when it fails, and when it succeeds gives a state that has absorbed the old message followed by the new piece, in each of HACL*'s three cases (the piece fits the buffer; the state is empty; the piece fills the buffer and more); `digest` gives the twin's hash of the message absorbed | **Proved** | `sha2/src/hacl.rt`, `sha2/proofs/Stream.antt`, `Streaming.antt` |
 | The compression function: `sha512_update` computes the twin's `update` on one block. Its round (`shuffle_core`) is the twin's `shuffle_core_pre`, with libcrux's rotations shown equal to the twin's `rotate_right`; its 16-word window, updated in place by `ws_next` (HACL*'s), holds words 16i to 16i + 15 of the twin's message schedule before group i of rounds; the code's 80 constants K_t are the twin's, and its initial values H^(0) are the twin's, by computation in the proofs | **Proved** | `sha2/src/hacl.rt`, `sha2/proofs/Round.antt`, `Schedule.antt`, `Window.antt`, `Block.antt` |
@@ -108,7 +108,7 @@ says that `total_len` is the length of the message absorbed.
 | The test driver, linked with `sha2`, is a whole program whose MIR has no undefined behavior for any input, and whose executable refines that MIR, up to the aborts for lack of a resource that the backend theorem allows | **Proved**: the driver's verdict | `cli/` |
 | The driver parses requests, prints answers in hex, exits 2 at a malformed request and 1 at input that is not UTF-8, and runs the Monte Carlo tests | **Tested only** | `tests/` |
 
-Every status in the table is one of the programme's five (CONVENTIONS.md, "Claims tables").
+Every status in the table is Proved, Reviewed or Tested only.
 
 ### What is not claimed
 
@@ -144,7 +144,7 @@ The tests are (each runs as `python3 -I tests/NAME.py bazel-bin/cli/sha2cli`):
   is the "standard" Monte Carlo test, SHAVS's; SHA2-512's is the "alternate" one, whose messages
   are cut or padded with zeros to the seed's length (379 bytes). HMAC-SHA2-384 and
   HMAC-SHA2-512: all 975 AFT tests of each, compared on the first macLen bits, with keys of 1
-  to 256 bytes. SHA2-256 (fetched for the `sha256` branch at the same ACVP-Server commit): all
+  to 256 bytes. SHA2-256 (fetched at the same ACVP-Server commit): all
   512 AFT tests, by the one-shot function, and its MCT test, the "alternate" one (by
   `monte-alt 256`); its four LDT tests are not run, since they need the streaming SHA-256,
   which is not ported (they are counted as skipped). 4,777 requests, all agree. With `--ldt`, also the eight LDT tests, messages of
@@ -202,8 +202,9 @@ the driver, not kept), each also failed some of the tests:
 | SHA-512's H_7^(0) changed in its last digit | `sha512_init`'s goal, left open | every SHA-512 and HMAC-SHA-512 request, in all six |
 | The message schedule reading W_{t−6} for W_{t−7} | `Schedule.antt` | all six, as for K_79 |
 
-SHA-256's planted bugs are in `tests/mutations256.py`, as exact patches, and recorded with what
-caught each in [docs/PROOFS.md](docs/PROOFS.md): seven in the code, each refused by the proofs;
+SHA-256's planted bugs are in `tests/mutations256.py`, as exact patches applied only to a
+disposable copy (`tests/replant256.py` re-measures them all), and recorded with what caught each
+in [docs/PROOFS.md](docs/PROOFS.md): seven in the code, each refused by the proofs;
 six of them also failed the tests (a changed K_63 or H_7^(0), Σ1's ROTR^6 made ROTR^7, the
 schedule's W_{t−7} read as W_{t−6} and the length in bytes failed every SHA-256 request but,
 for the last, the empty message; a one-block padding at 56 bytes failed 2 CAVP, 4 ACVP and
@@ -258,10 +259,11 @@ python3 -I tests/acvp.py bazel-bin/cli/sha2cli                # add --ldt for th
 python3 -I tests/wycheproof.py bazel-bin/cli/sha2cli
 python3 -I tests/rfc4231.py bazel-bin/cli/sha2cli
 python3 -I tests/differential.py bazel-bin/cli/sha2cli 4000 1  # count, seed
+python3 -I tests/differential.py bazel-bin/cli/sha2cli 4000 2
 python3 -I tests/protocol.py bazel-bin/cli/sha2cli
 ```
 
-From a clean output tree, `bazel build //...` took from 3 min 29 s to 4 min 41 s over three runs,
+Before SHA-256 was added, from a clean output tree, `bazel build //...` took from 3 min 29 s to 4 min 41 s over three runs,
 on 8 cores of this machine (shared with other work, under `nice`), nearly all of it checking
 the proofs of Rattle's standard library. The checks of the crates here took about 70 s of
 that: 46 s for `sha2`'s theorem and 6 s for its contracts and typing, 6 s for `fips180`, its
