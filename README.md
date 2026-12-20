@@ -107,10 +107,25 @@ says that `total_len` is the length of the message absorbed.
 | The twin says what FIPS 180-4, RFC 2104 and FIPS 198-1 say, and what HACL*'s F* specifications say | **Reviewed** line by line | [docs/SPEC-REVIEW.md](docs/SPEC-REVIEW.md) |
 | The test driver, linked with `sha2`, is a whole program whose MIR has no undefined behavior for any input, and whose executable refines that MIR, up to the aborts for lack of a resource that the backend theorem allows | **Proved**: the driver's verdict | `cli/` |
 | The driver parses requests, prints answers in hex, exits 2 at a malformed request and 1 at input that is not UTF-8, and runs the Monte Carlo tests | **Tested only** | `tests/` |
-| SHA-256 messages of more than 2^61 − 1 bytes | **Not accepted**: `sha256`'s precondition excludes them, as FIPS 180-4 does; a caller must prove the bound (the driver checks it and calls a longer message malformed) | `sha2/src/lib.rt` |
-| Streaming SHA-256, HMAC-SHA-256, SHA-224 | **Not ported**, so not claimed | [docs/PORTING.md](docs/PORTING.md) |
-| The code runs in constant time | **Not claimed.** This covers SHA-256 too. In the source, no branch, index, division or shift amount depends on a message's or a key's bytes: branches test lengths (the message's, the key's, the streaming state's total) and loop counters, indices are those and constants, and every shift is by a constant. Rattle makes no claim about timing, and nothing here checks the machine code | [docs/PORTING.md](docs/PORTING.md) |
-| Secrets are wiped | **Not done.** libcrux zeroizes its temporaries; the port does not, since nothing in Rattle keeps a store of zeros to a dead local from being optimized away. Temporaries, including SHA-256's `last` and `hash_old` and HMAC's key block and pads, are left on the stack | [docs/PORTING.md](docs/PORTING.md) |
+
+Every status in the table is one of the programme's five (CONVENTIONS.md, "Claims tables").
+
+### What is not claimed
+
+- **SHA-256 messages of more than 2^61 − 1 bytes are not accepted.** `sha256`'s precondition
+  excludes them, as FIPS 180-4 does; a caller must prove the bound. The driver checks it and
+  calls a longer message malformed. (`sha2/src/lib.rt`)
+- **Streaming SHA-256, HMAC-SHA-256 and SHA-224 are not ported**, so nothing is claimed of
+  them. ([docs/PORTING.md](docs/PORTING.md))
+- **Constant time is not claimed**, for SHA-256 as for the rest. In the source, no branch,
+  index, division or shift amount depends on a message's or a key's bytes: branches test
+  lengths (the message's, the key's, the streaming state's total) and loop counters, indices
+  are those and constants, and every shift is by a constant. Rattle makes no claim about
+  timing, and nothing here checks the machine code. ([docs/PORTING.md](docs/PORTING.md))
+- **Secrets are not wiped.** libcrux zeroizes its temporaries; the port does not, since
+  nothing in Rattle keeps a store of zeros to a dead local from being optimized away.
+  Temporaries are left on the stack, including SHA-256's `last` and `hash_old` and HMAC's key
+  block and pads. ([docs/PORTING.md](docs/PORTING.md))
 
 The tests are (each runs as `python3 -I tests/NAME.py bazel-bin/cli/sha2cli`):
 
