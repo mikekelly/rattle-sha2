@@ -1,0 +1,240 @@
+-- The streaming state: `buffered`, and how each branch of `update_384_512` keeps a state
+-- `absorbed` of the message so far, and how `digest` hashes it. Lemmas that cite no goal.
+
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌
+from native.Bool use eqb, eqb-eq-false_iff, eqb-eq-true_iff, ltb, ltb-eq-false_iff, ltb-eq-true_iff
+from native.List use
+    drop, drop-append, drop-append_of_le, drop-drop, drop_of_length-le, length, length-append,
+    length-drop, length-eq-zero_iff, length-take_of_le, take, take-add, take-append, take-append-drop,
+    take-append_of_le, take-take, take_of_length-le, take_left
+from std.Bool use Bool, cond, false, true, ◌&&◌
+from std.List use List, [], append-nil, append_assoc, ◌++◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, ap₂, refl, sym, ◌∙◌, ◌≡◌
+from Rattle.fips180.specs.Sha2 use Alg, finish_md, hash, init, pad, update_multi
+from Rattle.fips180.specs.Lemmas.Multi use hash-split, update_multi-append
+from Rattle.sha2.specs.Code use absorbed, buffered
+
+-- ── buffered ───────────────────────────────────────────────────────────────────────────────
+
+pub buf-cases : (n : ℕ) →
+    ((buffered n ≡ 128) × (n % 128 ≡ 0) × (0 < n)) ⊎ ((buffered n ≡ n % 128) × ((0 < n % 128) ⊎ (n ≡ 0)))
+buf-cases n = go (eqb (n % 128) 0) refl (ltb 0 n) refl
+  where
+    go : (x : Bool) → eqb (n % 128) 0 ≡ x → (y : Bool) → ltb 0 n ≡ y →
+        ((buffered n ≡ 128) × (n % 128 ≡ 0) × (0 < n)) ⊎ ((buffered n ≡ n % 128) × ((0 < n % 128) ⊎ (n ≡ 0)))
+    go true ex true ey =
+        inl (ap₂ (λ p q. cond (p && q) 128 (n % 128)) ex ey, (eqb-eq-true_iff (n % 128) 0).0 ex, (ltb-eq-true_iff 0 n).0 ey)
+    go true ex false ey =
+        inr (ap₂ (λ p q. cond (p && q) 128 (n % 128)) ex ey, inr (omega ((ltb-eq-false_iff 0 n).0 ey)))
+    go false ex y ey =
+        inr (ap (λ p. cond (p && ltb 0 n) 128 (n % 128)) ex, inl (omega ((eqb-eq-false_iff (n % 128) 0).0 ex)))
+
+pub buffered-facts : (n : ℕ) →
+    (buffered n ≤ 128) × (buffered n ≤ n) × ((n - buffered n) % 128 ≡ 0) × (0 < n → 0 < buffered n)
+buffered-facts n = elim (buf-cases n) [
+    inl c ↦ (omega c.0, omega (c.0, c.2), omega (c.0, c.1), λ p. omega c.0)
+  | inr c ↦ elim c.1 [
+        inl q ↦ (omega c.0, omega c.0, omega c.0, λ p. omega (c.0, q))
+      | inr z ↦ (omega c.0, omega c.0, omega c.0, λ p. absurd (omega (z, p)))
+      ]
+  ]
+
+-- A few bytes more, which still fit the buffer.
+pub buffered-add : (n c : ℕ) → c ≤ 128 - buffered n → buffered (n + c) ≡ buffered n + c
+buffered-add n c le = elim (buf-cases n) [
+    inl b ↦ elim (buf-cases (n + c)) [
+        inl d ↦ omega (b.0, d.0, le)
+      | inr d ↦ elim d.1 [ inl q ↦ absurd (omega (b.0, b.1, le, q)) | inr z ↦ absurd (omega (b.2, z)) ]
+      ]
+  | inr b ↦ elim (buf-cases (n + c)) [
+        inl d ↦ elim b.1 [ inl q ↦ omega (b.0, d.0, d.1, le, q) | inr z ↦ omega (b.0, d.0, d.1, d.2, le, z) ]
+      | inr d ↦ omega (b.0, d.0, le)
+      ]
+  ]
+
+-- After a whole number of blocks, the buffer holds what it would on its own.
+pub buffered-shift : (q c : ℕ) → q % 128 ≡ 0 → 0 < c → buffered (q + c) ≡ buffered c
+buffered-shift q c e p = elim (buf-cases c) [
+    inl b ↦ elim (buf-cases (q + c)) [
+        inl d ↦ omega (b.0, d.0)
+      | inr d ↦ elim d.1 [ inl r ↦ absurd (omega (e, b.1, r)) | inr z ↦ absurd (omega (p, z)) ]
+      ]
+  | inr b ↦ elim (buf-cases (q + c)) [
+        inl d ↦ elim b.1 [ inl r ↦ absurd (omega (e, d.1, r)) | inr z ↦ absurd (omega (p, z)) ]
+      | inr d ↦ omega (b.0, d.0, e)
+      ]
+  ]
+
+-- ── digest ─────────────────────────────────────────────────────────────────────────────────
+
+-- The block state, then the buffer with the padding: the hash of all that was absorbed.
+pub digest-hash : (a : Alg) (m bs buf : List ℕ) (total r : ℕ) (tmp : List ℕ) →
+    absorbed a bs buf total m → r ≡ buffered total →
+    tmp ≡ update_multi bs (take r buf ++ pad total) →
+    finish_md a tmp ≡ hash a m
+digest-hash a m bs buf total r tmp ab er et =
+    let n = length m in
+    let b = buffered n in
+    let F = buffered-facts n in
+    let rb : r ≡ b = er ∙ ap buffered ab.0 in
+    let e1 : tmp ≡ update_multi (update_multi (init a) (take (n - b) m)) (drop (n - b) m ++ pad n) =
+        et ∙ ap₂ (λ s x. update_multi s x) ab.1 (ap₂ (λ x t. x ++ pad t) (ap (λ k. take k buf) rb ∙ ab.2) ab.0) in
+    ap (finish_md a) e1 ∙ sym (hash-split a m (n - b) (omega) F.2)
+
+-- ── update ─────────────────────────────────────────────────────────────────────────────────
+
+-- `copy_from_slice` into bytes 0 to k - 1 of x, from a source of k bytes.
+pub copy-into : (x src : List ℕ) (k : ℕ) → length src ≡ k →
+    (take 0 (take k x) ++ drop 0 (take k src)) ++ drop k x ≡ src ++ drop k x
+copy-into x src k e = ap (λ s. s ++ drop k x) (take_of_length-le src {i = k} (omega e))
+
+-- The data fits in the buffer: it is copied after the buffered bytes.
+pub absorbs-copy : (a : Alg) (m chunk bs buf buf' : List ℕ) (n c sz : ℕ) →
+    absorbed a bs buf n m → c ≡ length chunk → sz ≡ buffered n → c ≤ 128 - sz → length buf ≡ 128 →
+    buf' ≡ take sz buf ++ ((take 0 (take c (drop sz buf)) ++ drop 0 (take c chunk)) ++ drop c (drop sz buf)) →
+    absorbed a bs buf' (n + c) (m ++ chunk)
+absorbs-copy a m chunk bs buf buf' n c sz ab ec es le lb eb =
+    let N = length m in
+    let b = buffered N in
+    let F = buffered-facts N in
+    let sb : sz ≡ b = es ∙ ap buffered ab.0 in
+    let P = N - b in
+    let lmc : length (m ++ chunk) ≡ N + c = length-append m chunk ∙ ap (λ k. N + k) (sym ec) in
+    let b' : buffered (N + c) ≡ b + c = buffered-add N c (omega (le, sb)) in
+    let p' : length (m ++ chunk) - buffered (length (m ++ chunk)) ≡ P = ap (λ k. k - buffered k) lmc ∙ ap (λ k. N + c - k) b' ∙ omega in
+    let tsz : take sz buf ≡ take b buf = ap (λ k. take k buf) sb in
+    let R = drop c (drop sz buf) in
+    let lt : length (take sz buf) ≡ b = length-take_of_le sz buf (omega (lb, sb, F.0)) ∙ sb in
+    let e1 : buf' ≡ take sz buf ++ (chunk ++ R) = eb ∙ ap (λ s. take sz buf ++ s) (copy-into (drop sz buf) chunk c (sym ec)) in
+    let tk : take (b + c) buf' ≡ take b buf ++ chunk =
+        ap (take (b + c)) e1
+          ∙ take-append (b + c) (take sz buf) (chunk ++ R)
+          ∙ ap₂ (λ x y. x ++ y)
+              (take_of_length-le (take sz buf) {i = b + c} (omega lt) ∙ tsz)
+              (ap (λ k. take k (chunk ++ R)) (omega lt) ∙ take-append_of_le c chunk R (omega ec) ∙ take_of_length-le chunk {i = c} (omega ec)) in
+    let dP : drop P m ++ chunk ≡ drop P (m ++ chunk) = sym (drop-append_of_le P m chunk (omega F.1)) in
+    ( omega (ab.0, lmc)
+    , ab.1 ∙ ap (update_multi (init a)) (sym (take-append_of_le P m chunk (omega F.1)) ∙ ap (λ k. take k (m ++ chunk)) (sym p'))
+    , ap (λ k. take k buf') (ap buffered lmc ∙ b') ∙ tk ∙ ap (λ x. x ++ chunk) ab.2 ∙ dP ∙ ap (λ k. drop k (m ++ chunk)) (sym p')
+    )
+
+-- The rest of the data after the whole blocks: `rest` is a's last d2 bytes, d1 = c - d2 bytes on,
+-- copied to the front of the buffer.
+rest-buf : (x buf : List ℕ) (d1 d2 : ℕ) → length x ≡ d1 + d2 → d2 ≤ length buf →
+    take 0 buf ++ ((take 0 (take d2 (drop 0 buf)) ++ drop 0 (take d2 (drop d1 x))) ++ drop d2 (drop 0 buf))
+    ≡ drop d1 x ++ drop d2 buf
+rest-buf x buf d1 d2 e le = copy-into buf (drop d1 x) d2 (length-drop d1 x ∙ omega e)
+
+take-rest : (x buf : List ℕ) (d1 d2 : ℕ) → length x ≡ d1 + d2 → take d2 (drop d1 x ++ drop d2 buf) ≡ drop d1 x
+take-rest x buf d1 d2 e =
+    let l : length (drop d1 x) ≡ d2 = length-drop d1 x ∙ omega e in
+    ap (λ k. take k (drop d1 x ++ drop d2 buf)) (sym l) ∙ take_left (drop d1 x) (drop d2 buf)
+
+-- An empty state, and more than a block of data: the whole blocks but the last go to the
+-- block state, and the rest to the buffer.
+pub absorbs-fresh : (a : Alg) (m chunk bs bs' buf buf' : List ℕ) (n c ite d1 d2 : ℕ) →
+    absorbed a bs buf n m → n ≡ 0 → c ≡ length chunk → length buf ≡ 128 → 128 < c →
+    ite ≡ buffered c → d1 ≡ (c - ite) / 128 * 128 → d2 ≡ c - d1 →
+    bs' ≡ update_multi bs (take (d1 / 128 * 128) (take d1 (drop 0 chunk))) →
+    buf' ≡ take 0 buf ++ ((take 0 (take d2 (drop 0 buf)) ++ drop 0 (take d2 (drop d1 (drop 0 chunk)))) ++ drop d2 (drop 0 buf)) →
+    absorbed a bs' buf' (n + c) (m ++ chunk)
+absorbs-fresh a m chunk bs bs' buf buf' n c ite d1 d2 ab en ec lb lc ei e1 e2 ebs ebuf =
+    let nil : m ≡ [] = (length-eq-zero_iff m).0 (sym ab.0 ∙ en) in
+    let F = buffered-facts c in
+    let d1i : d1 ≡ c - ite = omega (e1, ei, F.2, F.1) in
+    let mc : m ++ chunk ≡ chunk = ap (λ l. l ++ chunk) nil in
+    let lmc : length (m ++ chunk) ≡ c = ap length mc ∙ sym ec in
+    let P : length (m ++ chunk) - buffered (length (m ++ chunk)) ≡ d1 = ap (λ k. k - buffered k) lmc ∙ ap (λ k. c - k) (sym ei) ∙ sym d1i in
+    let bs0 : bs ≡ init a = ab.1 ∙ ap (λ l. update_multi (init a) (take (length l - buffered (length l)) l)) nil in
+    let t1 : take (d1 / 128 * 128) (take d1 chunk) ≡ take d1 chunk =
+        let k : d1 / 128 * 128 ≡ d1 = omega (e1) in
+        ap (λ j. take j (take d1 chunk)) k ∙ take-take d1 d1 chunk ∙ ap (λ j. take j chunk) (omega) in
+    let lx : length chunk ≡ d1 + d2 = omega (ec, e2, d1i, F.0, F.1) in
+    let eb : buf' ≡ drop d1 chunk ++ drop d2 buf = ebuf ∙ rest-buf chunk buf d1 d2 lx (omega (lb, e2, d1i, ei, F.0)) in
+    ( omega (ab.0, en, lmc)
+    , ebs ∙ ap₂ (λ s x. update_multi s x) bs0 t1 ∙ ap (λ k. update_multi (init a) (take k chunk)) (sym P)
+        ∙ ap (λ l. update_multi (init a) (take (length (m ++ chunk) - buffered (length (m ++ chunk))) l)) (sym mc)
+    , ap (λ k. take k buf') (ap buffered lmc ∙ sym ei ∙ omega (e2, d1i, F.1))
+        ∙ ap (take d2) eb ∙ take-rest chunk buf d1 d2 lx
+        ∙ ap (λ k. drop k chunk) (sym P) ∙ ap (λ l. drop (length (m ++ chunk) - buffered (length (m ++ chunk))) l) (sym mc)
+    )
+
+-- A state with bytes buffered, and more data than fills the buffer: fill it and process it,
+-- then as for an empty state with the rest.
+pub absorbs-fill : (a : Alg) (m chunk bs bsA bs' buf bufA buf' : List ℕ) (n c sz diff ite d1 d2 : ℕ) →
+    absorbed a bs buf n m → c ≡ length chunk → length buf ≡ 128 →
+    sz ≡ buffered n → 0 < sz → diff ≡ 128 - sz → diff < c →
+    bufA ≡ take sz buf ++ ((take 0 (take diff (drop sz buf)) ++ drop 0 (take diff (take diff (drop 0 chunk)))) ++ drop diff (drop sz buf)) →
+    bsA ≡ update_multi bs (take (128 / 128 * 128) bufA) →
+    ite ≡ buffered (c - diff) → d1 ≡ (c - diff - ite) / 128 * 128 → d2 ≡ c - diff - d1 →
+    bs' ≡ update_multi bsA (take (d1 / 128 * 128) (take d1 (drop 0 (drop diff (drop 0 chunk))))) →
+    buf' ≡ take 0 bufA ++ ((take 0 (take d2 (drop 0 bufA)) ++ drop 0 (take d2 (drop d1 (drop 0 (drop diff (drop 0 chunk)))))) ++ drop d2 (drop 0 bufA)) →
+    absorbed a bs' buf' (n + diff + (c - diff)) (m ++ chunk)
+absorbs-fill a m chunk bs bsA bs' buf bufA buf' n c sz diff ite d1 d2 ab ec lb es psz ed ld ebA ebsA ei e1 e2 ebs ebuf =
+    let N = length m in
+    let b = buffered N in
+    let F = buffered-facts N in
+    let sb : sz ≡ b = es ∙ ap buffered ab.0 in
+    let P = N - b in
+    let hd = take diff chunk in
+    let rest = drop diff chunk in
+    let lhd : length hd ≡ diff = length-take_of_le diff chunk (omega (ec, ld)) in
+    let lrest : length rest ≡ c - diff = length-drop diff chunk ∙ ap (λ k. k - diff) (sym ec) in
+    -- the buffer, filled
+    let lsz : length (drop sz buf) ≡ diff = length-drop sz buf ∙ omega (lb, ed) in
+    let eA : bufA ≡ take b buf ++ hd =
+        ebA
+          ∙ ap (λ s. take sz buf ++ s) (copy-into (drop sz buf) hd diff lhd)
+          ∙ ap₂ (λ x y. x ++ (hd ++ y)) (ap (λ k. take k buf) sb) (drop_of_length-le (drop sz buf) {i = diff} (omega lsz))
+          ∙ ap (λ x. take b buf ++ x) (append-nil hd) in
+    let ltb : length (take b buf) ≡ b = length-take_of_le b buf (omega (lb, F.0)) in
+    let lA : length bufA ≡ 128 = ap length eA ∙ length-append (take b buf) hd ∙ omega (ltb, lhd, ed, sb) in
+    let lP : length (take P m) % 128 ≡ 0 = omega (length-take_of_le P m (omega F.1), F.2) in
+    let A : bsA ≡ update_multi (init a) (m ++ hd) =
+        ebsA
+          ∙ ap₂ (λ s x. update_multi s x) ab.1 (take_of_length-le bufA {i = 128 / 128 * 128} (omega lA) ∙ eA ∙ ap (λ x. x ++ hd) ab.2)
+          ∙ sym (update_multi-append (init a) (take P m) (drop P m ++ hd) lP)
+          ∙ ap (update_multi (init a)) (sym (append_assoc (take P m) (drop P m) hd) ∙ ap (λ x. x ++ hd) (take-append-drop P m)) in
+    -- the rest
+    let c2 = c - diff in
+    let G = buffered-facts c2 in
+    let d1i : d1 ≡ c2 - ite = omega (e1, ei, G.2, G.1) in
+    let lmh : length (m ++ hd) % 128 ≡ 0 = omega (length-append m hd, lhd, ed, sb, F.2, F.1, F.0, F.3 (omega (sb, psz))) in
+    let t1 : take (d1 / 128 * 128) (take d1 rest) ≡ take d1 rest =
+        let k : d1 / 128 * 128 ≡ d1 = omega e1 in
+        ap (λ j. take j (take d1 rest)) k ∙ take-take d1 d1 rest ∙ ap (λ j. take j rest) (omega) in
+    let lmc : length (m ++ chunk) ≡ N + c = length-append m chunk ∙ ap (λ k. N + k) (sym ec) in
+    let nc : N + c ≡ (N + diff) + c2 = omega ld in
+    let b' : buffered (N + c) ≡ ite =
+        ap buffered nc ∙ buffered-shift (N + diff) c2 (omega (lmh, length-append m hd, lhd)) (omega ld) ∙ sym ei in
+    let P' : length (m ++ chunk) - buffered (length (m ++ chunk)) ≡ N + diff + d1 =
+        ap (λ k. k - buffered k) lmc ∙ ap (λ k. N + c - k) b' ∙ omega (d1i, G.1, ei, ld) in
+    let tP : take (N + diff + d1) (m ++ chunk) ≡ (m ++ hd) ++ take d1 rest =
+        take-append (N + diff + d1) m chunk
+          ∙ ap₂ (λ x y. x ++ y) (take_of_length-le m {i = N + diff + d1} (omega)) (ap (λ k. take k chunk) (omega) ∙ take-add diff d1 chunk)
+          ∙ sym (append_assoc m hd (take d1 rest)) in
+    let lx : length rest ≡ d1 + d2 = lrest ∙ omega (e2, d1i, G.1) in
+    let eb : buf' ≡ drop d1 rest ++ drop d2 bufA = ebuf ∙ rest-buf rest bufA d1 d2 lx (omega (lA, e2, d1i, ei, G.0)) in
+    let dP : drop (N + diff + d1) (m ++ chunk) ≡ drop d1 rest =
+        drop-append (N + diff + d1) m chunk
+          ∙ ap₂ (λ x y. x ++ y) (drop_of_length-le m {i = N + diff + d1} (omega)) (ap (λ k. drop k chunk) (omega) ∙ sym (drop-drop d1 diff chunk)) in
+    ( omega (ab.0, lmc)
+    , ebs ∙ ap₂ (λ s x. update_multi s x) A t1
+        ∙ sym (update_multi-append (init a) (m ++ hd) (take d1 rest) lmh)
+        ∙ ap (update_multi (init a)) (sym tP ∙ ap (λ k. take k (m ++ chunk)) (sym P'))
+    , ap (λ k. take k buf') (ap buffered lmc ∙ b' ∙ omega (e2, d1i, G.1))
+        ∙ ap (take d2) eb ∙ take-rest rest bufA d1 d2 lx
+        ∙ sym dP ∙ ap (λ k. drop k (m ++ chunk)) (sym P')
+    )
+
+pub absorbed-eq : (a : Alg) (m bs bs' buf buf' : List ℕ) (t t' : ℕ) →
+    bs' ≡ bs → buf' ≡ buf → t' ≡ t → absorbed a bs buf t m → absorbed a bs' buf' t' m
+absorbed-eq a m bs bs' buf buf' t t' e1 e2 e3 h = (e3 ∙ h.0, e1 ∙ h.1, ap (take (buffered (length m))) e2 ∙ h.2)
+
+-- What `buffered` is at 0, and that only 0 has nothing buffered.
+pub buffered-zero : (n : ℕ) → buffered n ≡ 0 → n ≡ 0
+buffered-zero n e = elim (buf-cases n) [
+    inl c ↦ absurd (omega (c.0, e))
+  | inr c ↦ elim c.1 [ inl q ↦ absurd (omega (c.0, e, q)) | inr z ↦ z ]
+  ]

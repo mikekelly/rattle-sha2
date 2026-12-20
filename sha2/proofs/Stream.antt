@@ -1,0 +1,306 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Stream ⦃this_target : ThisTarget⦄ where
+
+-- The streaming functions: `digest` hashes what the state absorbed, and `update` keeps it
+-- absorbed of the message so far.
+
+from Rattle.sha2.crate.needs use
+    hacl-digest_384-returns-goal, hacl-digest_512-returns-goal, hacl-update_384_512-returns-clause-absorbs-goal
+from Rattle.sha2.crate.proofs.Streaming use
+    absorbed-eq, absorbs-copy, absorbs-fill, absorbs-fresh, buf-cases, buffered-facts, buffered-zero, digest-hash
+from Rattle.sha2.specs.Code use absorbed, buffered
+from Rattle.fips180.specs.Sha2 use SHA2_384, SHA2_512, pad, update_multi
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌
+from native.List use drop, length, take
+from std.List use ◌++◌
+from std.Logic use inl, inr
+from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub hacl-digest_384-returns {𝓁} : hacl-digest_384-returns-goal {𝓁}
+hacl-digest_384-returns known = λ m ab.
+    let st = known.args.state.now in
+    let total = st.total_len in
+    let r = known.after-if-total_len-eq0.r in
+    let rb : r ≡ buffered total = elim known.after-if-total_len-eq0.branch [
+        inl w ↦ w.r-is ∙ elim (buf-cases total) [
+            inl c ↦ sym c.0
+          | inr c ↦ elim c.1 [ inl q ↦ absurd (omega (w.if-total_len-eq0.is, q)) | inr z ↦ absurd (omega (w.if-total_len-gt0.is, z)) ]
+          ]
+      | inr w ↦ w.r-is ∙ w.r.is ∙ elim (buf-cases total) [
+            inl c ↦ elim w.not-then-total_len-eq0.branch [
+                inl v ↦ absurd (v.if-total_len-eq0.is c.1)
+              | inr v ↦ absurd (omega (v.if-total_len-gt0.is, c.2))
+              ]
+          | inr c ↦ sym c.0
+          ]
+      ] in
+    let F = buffered-facts total in
+    let ri : r - known.after-if-r-eq0.ite ≡ 0 = elim known.after-if-r-eq0.branch [
+        inl w ↦ omega (w.ite-is, w.if-r-eq0.is, w.if-r-gt0.is, rb, F.0)
+      | inr w ↦ elim w.not-then-r-eq0.branch [
+            inl v ↦ omega (w.ite-is, w.ite.is, rb, F.0)
+          | inr v ↦ omega (w.ite-is, w.ite.is, v.if-r-gt0.is)
+          ]
+      ] in
+    let bl : known.split_at-buf_last.result.1.now ≡ st.buf =
+        known.split_at-buf_last.ensures.rest
+          ∙ ap₂ (λ k x. drop k x) ri (known.split_at-buf_multi.ensures.rest ∙ ap (drop 0) known.split_at-buf_1.ensures.rest) in
+    let tot : known.add.result ≡ total =
+        omega (known.add.ensures.value, known.uint64_to_uint128.ensures.value, known.uint64_to_uint128-2.ensures.value,
+          known.prev_len_last.is, rb, F.1) in
+    let tmp : known.borrow-sha384_update_last.new ≡ update_multi st.block_state (take r st.buf ++ pad total) =
+        known.sha384_update_last.ensures.value
+          ∙ ap₂ (λ s x. update_multi s x) known.sha384_update_nblocks.ensures.value
+              (ap₂ (λ x t. take r x ++ pad t) bl tot) in
+    known.end-output ∙ known.sha384_finish.ensures.value
+      ∙ ap (λ x. x ++ drop 48 known.args.output.old) (digest-hash SHA2_384 m st.block_state st.buf total r _ ab rb tmp)
+
+pub hacl-digest_512-returns {𝓁} : hacl-digest_512-returns-goal {𝓁}
+hacl-digest_512-returns known = λ m ab.
+    let st = known.args.state.now in
+    let total = st.total_len in
+    let r = known.after-if-total_len-eq0.r in
+    let rb : r ≡ buffered total = elim known.after-if-total_len-eq0.branch [
+        inl w ↦ w.r-is ∙ elim (buf-cases total) [
+            inl c ↦ sym c.0
+          | inr c ↦ elim c.1 [ inl q ↦ absurd (omega (w.if-total_len-eq0.is, q)) | inr z ↦ absurd (omega (w.if-total_len-gt0.is, z)) ]
+          ]
+      | inr w ↦ w.r-is ∙ w.r.is ∙ elim (buf-cases total) [
+            inl c ↦ elim w.not-then-total_len-eq0.branch [
+                inl v ↦ absurd (v.if-total_len-eq0.is c.1)
+              | inr v ↦ absurd (omega (v.if-total_len-gt0.is, c.2))
+              ]
+          | inr c ↦ sym c.0
+          ]
+      ] in
+    let F = buffered-facts total in
+    let ri : r - known.after-if-r-eq0.ite ≡ 0 = elim known.after-if-r-eq0.branch [
+        inl w ↦ omega (w.ite-is, w.if-r-eq0.is, w.if-r-gt0.is, rb, F.0)
+      | inr w ↦ elim w.not-then-r-eq0.branch [
+            inl v ↦ omega (w.ite-is, w.ite.is, rb, F.0)
+          | inr v ↦ omega (w.ite-is, w.ite.is, v.if-r-gt0.is)
+          ]
+      ] in
+    let bl : known.split_at-buf_last.result.1.now ≡ st.buf =
+        known.split_at-buf_last.ensures.rest
+          ∙ ap₂ (λ k x. drop k x) ri (known.split_at-buf_multi.ensures.rest ∙ ap (drop 0) known.split_at-buf_1.ensures.rest) in
+    let tot : known.add.result ≡ total =
+        omega (known.add.ensures.value, known.uint64_to_uint128.ensures.value, known.uint64_to_uint128-2.ensures.value,
+          known.prev_len_last.is, rb, F.1) in
+    let tmp : known.borrow-sha512_update_last.new ≡ update_multi st.block_state (take r st.buf ++ pad total) =
+        known.sha512_update_last.ensures.value
+          ∙ ap₂ (λ s x. update_multi s x) known.sha512_update_nblocks.ensures.value
+              (ap₂ (λ x t. take r x ++ pad t) bl tot) in
+    known.end-output ∙ known.sha512_finish.ensures.value
+      ∙ ap (λ x. x ++ drop 64 known.args.output.old) (digest-hash SHA2_512 m st.block_state st.buf total r _ ab rb tmp)
+
+pub hacl-update_384_512-returns-clause-absorbs {𝓁} : hacl-update_384_512-returns-clause-absorbs-goal {𝓁}
+hacl-update_384_512-returns-clause-absorbs known = λ a m ok ab.
+    let st = known.args.state.old in
+    let chunk = known.args.chunk.now in
+    let c = known.len-chunk_len.result in
+    let ec : c ≡ length chunk = known.len-chunk_len.ensures.value in
+    let n = st.total_len in
+    let lb : length st.buf ≡ 128 = known.ranges.state-buf-length in
+    let X = known.if-chunk_len-total_len in
+    let H : absorbed a X.state-block_state X.state-buf X.state-total_len (m ++ chunk) = elim X.branch [
+      inl way ↦ absurd (cc (ok, way.value-is))
+    | inr way ↦
+        let szb : way.after-if-total_len-eq0.sz ≡ buffered n = elim way.after-if-total_len-eq0.branch [
+        inl w ↦ w.sz-is ∙ elim (buf-cases n) [
+            inl c ↦ sym c.0
+          | inr c ↦ elim c.1 [ inl q ↦ absurd (omega (w.if-total_len-eq0.is, q)) | inr z ↦ absurd (omega (w.if-total_len-gt0.is, z)) ]
+          ]
+      | inr w ↦ w.sz-is ∙ w.sz.is ∙ elim (buf-cases n) [
+            inl c ↦ elim w.not-then-total_len-eq0.branch [
+                inl v ↦ absurd (v.if-total_len-eq0.is c.1)
+              | inr v ↦ absurd (omega (v.if-total_len-gt0.is, c.2))
+              ]
+          | inr c ↦ sym c.0
+          ]
+      ] in
+        let Y = way.if-chunk_len-sz in
+        absorbed-eq a (m ++ chunk) _ X.state-block_state _ X.state-buf _ X.state-total_len
+          way.state-block_state-is way.state-buf-is way.state-total_len-is
+          (elim Y.branch [
+            inl w1 ↦
+              let sz1b : w1.after-if-total_len1-eq0.sz1 ≡ buffered n = elim w1.after-if-total_len1-eq0.branch [
+        inl w ↦ w.sz1-is ∙ elim (buf-cases n) [
+            inl c ↦ sym c.0
+          | inr c ↦ elim c.1 [ inl q ↦ absurd (omega (w.if-total_len1-eq0.is, q)) | inr z ↦ absurd (omega (w.if-total_len1-gt0.is, z)) ]
+          ]
+      | inr w ↦ w.sz1-is ∙ w.sz1.is ∙ elim (buf-cases n) [
+            inl c ↦ elim w.not-then-total_len1-eq0.branch [
+                inl v ↦ absurd (v.if-total_len1-eq0.is c.1)
+              | inr v ↦ absurd (omega (v.if-total_len1-gt0.is, c.2))
+              ]
+          | inr c ↦ sym c.0
+          ]
+      ] in
+              let sz1 = w1.after-if-total_len1-eq0.sz1 in
+              let b2 = w1.split_at_mut-buf2 in
+              let eb : w1.borrow-split_at_mut.new ≡ take sz1 st.buf ++ ((take 0 (take c (drop sz1 st.buf)) ++ drop 0 (take c chunk)) ++ drop c (drop sz1 st.buf)) =
+                  b2.ensures.writes_back
+                    ∙ ap₂ (λ x y. x ++ y) (w1.end-buf2.0 ∙ b2.ensures.front)
+                        (w1.end-buf2.1.0 ∙ w1.index.ensures.value.1
+                          ∙ ap₂ (λ o s. (take 0 (take c o) ++ s) ++ drop c o) b2.ensures.rest
+                              (w1.copy_from_slice.ensures.value ∙ w1.index-then-chunk_len-sz.ensures.value)) in
+              absorbed-eq a (m ++ chunk) _ Y.state-block_state _ Y.state-buf _ Y.state-total_len
+                w1.state-block_state-is (w1.state-buf-is) (w1.state-total_len-is ∙ w1.total_len2.is)
+                (absorbs-copy a m chunk st.block_state st.buf w1.borrow-split_at_mut.new n c sz1 ab ec sz1b
+                  (omega (w1.if-chunk_len-sz.is, szb, sz1b)) lb eb)
+          | inr w2 ↦
+              let Z = w2.if-sz-eq0 in
+              absorbed-eq a (m ++ chunk) _ Y.state-block_state _ Y.state-buf _ Y.state-total_len
+                w2.state-block_state-is w2.state-buf-is w2.state-total_len-is
+                (elim Z.branch [
+                  inl w ↦
+                    let n0 : n ≡ 0 = buffered-zero n (sym szb ∙ w.if-sz-eq0.is) in
+                    let sz1b : w.after-if-total_len1-eq0-then-sz-eq0.sz1 ≡ buffered n = elim w.after-if-total_len1-eq0-then-sz-eq0.branch [
+        inl w ↦ w.sz1-is ∙ elim (buf-cases n) [
+            inl c ↦ sym c.0
+          | inr c ↦ elim c.1 [ inl q ↦ absurd (omega (w.if-total_len1-eq0-then-sz-eq0.is, q)) | inr z ↦ absurd (omega (w.if-total_len1-gt0-then-total_len1-eq0.is, z)) ]
+          ]
+      | inr w ↦ w.sz1-is ∙ w.sz1.is ∙ elim (buf-cases n) [
+            inl c ↦ elim w.not-then-total_len1-eq0-then-sz-eq0.branch [
+                inl v ↦ absurd (v.if-total_len1-eq0-then-sz-eq0.is c.1)
+              | inr v ↦ absurd (omega (v.if-total_len1-gt0-then-total_len1-eq0.is, c.2))
+              ]
+          | inr c ↦ sym c.0
+          ]
+      ] in
+                    let bs0 : w.if-sz1-ne0.state-block_state ≡ st.block_state = elim w.if-sz1-ne0.branch [
+                        inl v ↦ absurd (v.if-sz1-ne0.is (sz1b ∙ sym szb ∙ w.if-sz-eq0.is))
+                      | inr v ↦ v.state-block_state-is
+                      ] in
+                    let iteb : w.after-if-chunk_len-eq0.ite ≡ buffered c = elim w.after-if-chunk_len-eq0.branch [
+        inl w ↦ w.ite-is ∙ elim (buf-cases c) [
+            inl c ↦ sym c.0
+          | inr c ↦ elim c.1 [ inl q ↦ absurd (omega (w.if-chunk_len-eq0.is, q)) | inr z ↦ absurd (omega (w.if-chunk_len-gt0.is, z)) ]
+          ]
+      | inr w ↦ w.ite-is ∙ w.ite.is ∙ elim (buf-cases c) [
+            inl c ↦ elim w.not-then-chunk_len-eq0.branch [
+                inl v ↦ absurd (v.if-chunk_len-eq0.is c.1)
+              | inr v ↦ absurd (omega (v.if-chunk_len-gt0.is, c.2))
+              ]
+          | inr c ↦ sym c.0
+          ]
+      ] in
+                    let d1 = w.data1_len.result in
+                    let d2 = w.data2_len.result in
+                    let dst = w.split_at_mut-dst in
+                    let ebs : w.borrow-sha512_update_nblocks-then-sz-eq0.new ≡ update_multi st.block_state (take (d1 / 128 * 128) (take d1 (drop 0 chunk))) =
+                        let dd : d1 / 128 * 128 / 128 * 128 ≡ d1 / 128 * 128 = omega in
+                        w.sha512_update_nblocks-then-sz-eq0.ensures.value
+                          ∙ ap (λ k. update_multi w.if-sz1-ne0.state-block_state (take k w.split_at-data2.result.0.now)) dd
+                          ∙ ap₂ (λ s x. update_multi s (take (d1 / 128 * 128) x)) bs0
+                              (w.split_at-data2.ensures.front ∙ ap (take d1) w.split_at-data1.ensures.rest) in
+                    let ebuf : w.borrow-split_at_mut-then-sz-eq0.new ≡ take 0 st.buf ++ ((take 0 (take d2 (drop 0 st.buf)) ++ drop 0 (take d2 (drop d1 (drop 0 chunk)))) ++ drop d2 (drop 0 st.buf)) =
+                        dst.ensures.writes_back
+                          ∙ ap₂ (λ x y. x ++ y) (w.end-dst.0 ∙ dst.ensures.front)
+                              (w.end-dst.1.0 ∙ w.index-then-sz-eq0.ensures.value.1
+                                ∙ ap₂ (λ o s. (take 0 (take d2 o) ++ s) ++ drop d2 o) dst.ensures.rest
+                                    (w.copy_from_slice-then-sz-eq0.ensures.value ∙ w.index-then-sz-eq0-2.ensures.value
+                                      ∙ ap (λ x. drop 0 (take d2 x)) (w.split_at-data2.ensures.rest ∙ ap (drop d1) w.split_at-data1.ensures.rest))) in
+                    absorbed-eq a (m ++ chunk) _ Z.state-block_state _ Z.state-buf _ Z.state-total_len
+                      w.state-block_state-is w.state-buf-is w.state-total_len-is
+                      (absorbs-fresh a m chunk st.block_state w.borrow-sha512_update_nblocks-then-sz-eq0.new st.buf
+                        w.borrow-split_at_mut-then-sz-eq0.new n c w.after-if-chunk_len-eq0.ite d1 d2 ab n0 ec lb
+                        (omega (w2.if-chunk_len-sz.is, w.if-sz-eq0.is)) iteb
+                        (omega (w.data1_len.is, w.n_blocks.is)) w.data2_len.is ebs ebuf)
+                | inr w ↦
+                    let sz1b : w.after-if-total_len1-eq0-else-sz-eq0.sz1 ≡ buffered n = elim w.after-if-total_len1-eq0-else-sz-eq0.branch [
+        inl w ↦ w.sz1-is ∙ elim (buf-cases n) [
+            inl c ↦ sym c.0
+          | inr c ↦ elim c.1 [ inl q ↦ absurd (omega (w.if-total_len1-eq0-else-sz-eq0.is, q)) | inr z ↦ absurd (omega (w.if-total_len1-gt0-then-total_len1-eq0-2.is, z)) ]
+          ]
+      | inr w ↦ w.sz1-is ∙ w.sz1.is ∙ elim (buf-cases n) [
+            inl c ↦ elim w.not-then-total_len1-eq0-else-sz-eq0.branch [
+                inl v ↦ absurd (v.if-total_len1-eq0-else-sz-eq0.is c.1)
+              | inr v ↦ absurd (omega (v.if-total_len1-gt0-then-total_len1-eq0-2.is, c.2))
+              ]
+          | inr c ↦ sym c.0
+          ]
+      ] in
+                    let sz1 = w.after-if-total_len1-eq0-else-sz-eq0.sz1 in
+                    let diff = w.diff.result in
+                    let F = buffered-facts n in
+                    let pos : 0 < sz1 = omega (sz1b, szb, w.if-sz-eq0.is) in
+                    let ed : diff ≡ 128 - sz1 = w.diff.is ∙ omega (sz1b, szb) in
+                    let b2 = w.split_at_mut-buf2-else-sz-eq0 in
+                    let ch1 = w.split_at-chunk1.ensures.rest in
+                    let ebA : w.borrow-split_at_mut-else-sz-eq0.new ≡ take sz1 st.buf ++ ((take 0 (take diff (drop sz1 st.buf)) ++ drop 0 (take diff (take diff (drop 0 chunk)))) ++ drop diff (drop sz1 st.buf)) =
+                        b2.ensures.writes_back
+                          ∙ ap₂ (λ x y. x ++ y) (w.end-buf2.0 ∙ b2.ensures.front)
+                              (w.end-buf2.1.0 ∙ w.index-else-sz-eq0.ensures.value.1
+                                ∙ ap₂ (λ o s. (take 0 (take diff o) ++ s) ++ drop diff o) b2.ensures.rest
+                                    (w.copy_from_slice-else-sz-eq0.ensures.value ∙ w.index-else-sz-eq0-2.ensures.value
+                                      ∙ ap (λ x. drop 0 (take diff x)) (w.split_at-chunk2.ensures.front ∙ ap (take diff) ch1))) in
+                    let t2 = w.total_len2.result in
+                    let sz10b : w.after-if-total_len10-eq0.sz10 ≡ buffered t2 = elim w.after-if-total_len10-eq0.branch [
+        inl w ↦ w.sz10-is ∙ elim (buf-cases t2) [
+            inl c ↦ sym c.0
+          | inr c ↦ elim c.1 [ inl q ↦ absurd (omega (w.if-total_len10-eq0.is, q)) | inr z ↦ absurd (omega (w.if-total_len10-gt0.is, z)) ]
+          ]
+      | inr w ↦ w.sz10-is ∙ w.sz10.is ∙ elim (buf-cases t2) [
+            inl c ↦ elim w.not-then-total_len10-eq0.branch [
+                inl v ↦ absurd (v.if-total_len10-eq0.is c.1)
+              | inr v ↦ absurd (omega (v.if-total_len10-gt0.is, c.2))
+              ]
+          | inr c ↦ sym c.0
+          ]
+      ] in
+                    let full : buffered t2 ≡ 128 = elim (buf-cases t2) [
+                        inl q ↦ q.0
+                      | inr q ↦ elim q.1 [
+                          inl r ↦ absurd (omega (r, w.total_len2.is, ed, sz1b, F.2, F.1, F.0, ab.0))
+                        | inr z ↦ absurd (omega (z, w.total_len2.is, ed, sz1b, F.0))
+                        ]
+                      ] in
+                    let bsA : w.if-sz10-ne0.state-block_state ≡ update_multi st.block_state (take (128 / 128 * 128) w.borrow-split_at_mut-else-sz-eq0.new) =
+                        elim w.if-sz10-ne0.branch [
+                          inl v ↦ v.state-block_state-is ∙ v.sha512_update_nblocks-then-sz10-ne0.ensures.value
+                        | inr v ↦ absurd (omega (v.if-sz10-ne0.is, sz10b, full))
+                        ] in
+                    let iteb : w.after-if-chunk_len-eq0-else-sz-eq0.ite ≡ buffered (c - diff) = elim w.after-if-chunk_len-eq0-else-sz-eq0.branch [
+        inl w ↦ w.ite-is ∙ elim (buf-cases (c - diff)) [
+            inl c ↦ sym c.0
+          | inr c ↦ elim c.1 [ inl q ↦ absurd (omega (w.if-chunk_len-eq0-else-sz-eq0.is, q)) | inr z ↦ absurd (omega (w.if-chunk_len-gt0-then-chunk_len-eq0.is, z)) ]
+          ]
+      | inr w ↦ w.ite-is ∙ w.ite.is ∙ elim (buf-cases (c - diff)) [
+            inl c ↦ elim w.not-then-chunk_len-eq0-else-sz-eq0.branch [
+                inl v ↦ absurd (v.if-chunk_len-eq0-else-sz-eq0.is c.1)
+              | inr v ↦ absurd (omega (v.if-chunk_len-gt0-then-chunk_len-eq0.is, c.2))
+              ]
+          | inr c ↦ sym c.0
+          ]
+      ] in
+                    let d1 = w.data1_len.result in
+                    let d2 = w.data2_len.result in
+                    let dst = w.split_at_mut-dst-else-sz-eq0 in
+                    let rest1 : w.split_at-data1-else-sz-eq0.result.1.now ≡ drop 0 (drop diff (drop 0 chunk)) =
+                        w.split_at-data1-else-sz-eq0.ensures.rest ∙ ap (drop 0) (w.split_at-chunk2.ensures.rest ∙ ap (drop diff) ch1) in
+                    let ebs : w.borrow-sha512_update_nblocks-else-sz-eq0.new ≡ update_multi w.if-sz10-ne0.state-block_state (take (d1 / 128 * 128) (take d1 (drop 0 (drop diff (drop 0 chunk))))) =
+                        let dd : d1 / 128 * 128 / 128 * 128 ≡ d1 / 128 * 128 = omega in
+                        w.sha512_update_nblocks-else-sz-eq0.ensures.value
+                          ∙ ap (λ k. update_multi w.if-sz10-ne0.state-block_state (take k w.split_at-data2-else-sz-eq0.result.0.now)) dd
+                          ∙ ap (λ x. update_multi w.if-sz10-ne0.state-block_state (take (d1 / 128 * 128) x))
+                              (w.split_at-data2-else-sz-eq0.ensures.front ∙ ap (take d1) rest1) in
+                    let bufA = w.borrow-split_at_mut-else-sz-eq0.new in
+                    let ebuf : w.borrow-split_at_mut-else-sz-eq0-2.new ≡ take 0 bufA ++ ((take 0 (take d2 (drop 0 bufA)) ++ drop 0 (take d2 (drop d1 (drop 0 (drop diff (drop 0 chunk)))))) ++ drop d2 (drop 0 bufA)) =
+                        dst.ensures.writes_back
+                          ∙ ap₂ (λ x y. x ++ y) (w.end-dst.0 ∙ dst.ensures.front)
+                              (w.end-dst.1.0 ∙ w.index-else-sz-eq0-3.ensures.value.1
+                                ∙ ap₂ (λ o s. (take 0 (take d2 o) ++ s) ++ drop d2 o) dst.ensures.rest
+                                    (w.copy_from_slice-else-sz-eq0-2.ensures.value ∙ w.index-else-sz-eq0-4.ensures.value
+                                      ∙ ap (λ x. drop 0 (take d2 x)) (w.split_at-data2-else-sz-eq0.ensures.rest ∙ ap (drop d1) rest1))) in
+                    absorbed-eq a (m ++ chunk) _ Z.state-block_state _ Z.state-buf _ Z.state-total_len
+                      w.state-block_state-is w.state-buf-is (w.state-total_len-is ∙ ap (λ t. t + (c - diff)) w.total_len2.is)
+                      (absorbs-fill a m chunk st.block_state w.if-sz10-ne0.state-block_state w.borrow-sha512_update_nblocks-else-sz-eq0.new
+                        st.buf bufA w.borrow-split_at_mut-else-sz-eq0-2.new n c sz1 diff w.after-if-chunk_len-eq0-else-sz-eq0.ite d1 d2
+                        ab ec lb sz1b pos ed (omega (w2.if-chunk_len-sz.is, szb, sz1b, ed)) ebA bsA iteb
+                        (omega (w.data1_len.is, w.n_blocks.is)) w.data2_len.is ebs ebuf)
+                ])
+          ])
+    ] in
+    subst (λ s. absorbed a s.block_state s.buf s.total_len (m ++ chunk)) (sym known.end-state) H

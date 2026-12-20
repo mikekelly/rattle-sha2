@@ -1,0 +1,45 @@
+-- HMAC's two pads: after the loop that xors the key block into 0x36 (or 0x5c) repeated, the
+-- pad is the twin's `xor`.
+
+from Prim.Native.Nat use bit_xor, suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌
+from RattleGenerated.Prelude use Some
+from native.List use ext_get_or, get_elem?, get_or, get_or-map_of_lt, get_or-set-ne, get_or-set_same, length, length-map, length-set, set
+from std.List use List, map
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+from Rattle.fips180.specs.Hmac use xor
+from Rattle.sha2.crate.proofs.Words use get-of
+
+-- The pad after i bytes: byte k is c xor key byte k below i, and c from i on.
+abbrev pub Padded : ℕ → List ℕ → List ℕ → ℕ → Type 0
+Padded c kb pad i =
+    ((k : ℕ) → k < i → get_or pad k 0 ≡ bit_xor c (get_or kb k 0))
+    × ((k : ℕ) → i ≤ k → k < 128 → get_or pad k 0 ≡ c)
+
+pub pad-step : (c : ℕ) (kb pad : List ℕ) (i j x y : ℕ) → length pad ≡ 128 → i < 128 → j ≡ i + 1 →
+    Padded c kb pad i → get_elem? pad i ≡ Some x → get_elem? kb i ≡ Some y →
+    Padded c kb (set pad i (bit_xor x y)) j
+pad-step c kb pad i j x y lp li ej p ex ey =
+    let gx : get_or pad i 0 ≡ x = get-of pad i x ex in
+    let gy : get_or kb i 0 ≡ y = get-of kb i y ey in
+    let xc : x ≡ c = sym gx ∙ p.1 i (omega) li in
+    let below : (k : ℕ) → k < j → get_or (set pad i (bit_xor x y)) k 0 ≡ bit_xor c (get_or kb k 0) =
+        λ k lk.
+          let cases : (k < i) ⊎ (k ≡ i) = omega (ej, lk) in
+          elim cases [
+            inl l ↦ get_or-set-ne pad i k (bit_xor x y) 0 (λ e. absurd (omega (e, l))) ∙ p.0 k l
+          | inr e ↦
+              ap (λ n. get_or (set pad i (bit_xor x y)) n 0) e
+                ∙ get_or-set_same pad i (bit_xor x y) 0 (omega (lp, li))
+                ∙ ap (λ v. bit_xor v y) xc
+                ∙ ap (λ v. bit_xor c v) (sym gy)
+                ∙ ap (λ n. bit_xor c (get_or kb n 0)) (sym e)
+          ] in
+    let above : (k : ℕ) → j ≤ k → k < 128 → get_or (set pad i (bit_xor x y)) k 0 ≡ c =
+        λ k le lt. get_or-set-ne pad i k (bit_xor x y) 0 (λ e. absurd (omega (e, le, ej))) ∙ p.1 k (omega (le, ej)) lt in
+    (below, above)
+
+pub pad-done : (c : ℕ) (kb pad : List ℕ) (i : ℕ) → i ≡ 128 → length pad ≡ 128 → length kb ≡ 128 → Padded c kb pad i → pad ≡ xor c kb
+pad-done c kb pad i ei lp lk p =
+    ext_get_or 0 pad (xor c kb) (lp ∙ sym (length-map kb (λ b. bit_xor c b) ∙ lk))
+      (λ k lt. p.0 k (omega (ei, lp, lt)) ∙ sym (get_or-map_of_lt kb 0 0 k (λ b. bit_xor c b) (omega (lp, lk, lt))))

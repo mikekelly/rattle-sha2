@@ -2,12 +2,14 @@ from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Rattle.sha2.crate.given use
+    hmac-compute_sha2_384-given, hmac-compute_sha2_512-given,
     hacl-sha384_finish-given, hacl-sha512_finish-given, hacl-sha512_update-given, hacl-sha512_update_nblocks-given,
     hacl-ws_next-given
 from Rattle.sha2.specs.Code use round, schedule, window, ws_next_inner
 from Rattle.fips180.specs.Sha2 use bytes_of_words, repeati, update_multi
 from native.List use take
-from RattleGenerated.Prelude use ◌*◌, ◌+◌, ◌<◌, ◌≡◌
+from RattleGenerated.Prelude use bit_xor, ℕ, ◌*◌, ◌+◌, ◌<◌, ◌≡◌, ◌≤◌
+from native.List use get_or
 
 -- The window after i0 steps of ws_next.
 abbrev pub hacl-ws_next {𝓁} : hacl-ws_next-given {𝓁, _}
@@ -39,4 +41,22 @@ hacl-sha512_finish = record {
 abbrev pub hacl-sha384_finish {𝓁} : hacl-sha384_finish-given {𝓁, _}
 hacl-sha384_finish = record {
   loop-i = λ now. take (8 * now.i) now.hbuf ≡ bytes_of_words (take now.i now.st.now);
+}
+
+-- The pads after i bytes: K ⊕ ipad and K ⊕ opad so far, and the pad byte after.
+abbrev pub hmac-compute_sha2_384 {𝓁} : hmac-compute_sha2_384-given {𝓁, _}
+hmac-compute_sha2_384 = record {
+  loop-i = λ now. ((k : ℕ) → k < now.i → get_or now.ipad k 0 ≡ bit_xor 54 (get_or now.key_block k 0))
+    × ((k : ℕ) → now.i ≤ k → k < 128 → get_or now.ipad k 0 ≡ 54);
+  loop-i-2 = λ now. ((k : ℕ) → k < now.i → get_or now.opad k 0 ≡ bit_xor 92 (get_or now.key_block k 0))
+    × ((k : ℕ) → now.i ≤ k → k < 128 → get_or now.opad k 0 ≡ 92);
+}
+
+-- The pads after i bytes: K ⊕ ipad and K ⊕ opad so far, and the pad byte after.
+abbrev pub hmac-compute_sha2_512 {𝓁} : hmac-compute_sha2_512-given {𝓁, _}
+hmac-compute_sha2_512 = record {
+  loop-i = λ now. ((k : ℕ) → k < now.i → get_or now.ipad k 0 ≡ bit_xor 54 (get_or now.key_block k 0))
+    × ((k : ℕ) → now.i ≤ k → k < 128 → get_or now.ipad k 0 ≡ 54);
+  loop-i-2 = λ now. ((k : ℕ) → k < now.i → get_or now.opad k 0 ≡ bit_xor 92 (get_or now.key_block k 0))
+    × ((k : ℕ) → now.i ≤ k → k < 128 → get_or now.opad k 0 ≡ 92);
 }

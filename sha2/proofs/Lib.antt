@@ -14,5 +14,10 @@ pub mod Block
 pub mod Padding
 pub mod Last
 pub mod Hash
+pub mod Pads
+pub mod HmacSteps
+pub mod Streaming
+pub mod Stream
+pub mod Hmac
 
 pub ruleset default_tactic = (with_elements, bit_laws, elements)

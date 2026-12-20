@@ -1,10 +1,13 @@
 -- Functions on the code's own arrangement of the computation, which the contracts of its
 -- internal steps cite. Each is proved, in proofs/, to agree with the twin.
 
-from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌
-from native.List use drop, get_or, set, take
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌
+from native.Bool use eqb, ltb
+from std.Bool use cond, ◌&&◌
+from native.List use drop, get_or, length, set, take
 from std.List use List
-from Rattle.fips180.specs.Sha2 use add_mod, k384_512, repeati, shuffle_core_pre, sigma0, sigma1, words_of_bytes, ws_pre
+from std.Path use ◌≡◌
+from Rattle.fips180.specs.Sha2 use Alg, init, update_multi, add_mod, k384_512, repeati, shuffle_core_pre, sigma0, sigma1, words_of_bytes, ws_pre
 
 -- HACL*'s `ws_next_inner i ws` (Hacl.Spec.SHA2): word i of the window of 16 becomes the next
 -- word of the schedule, computed from words i + 14, i + 9, i + 1 and i of the window, modulo
@@ -34,3 +37,21 @@ schedule b = ws_pre (words_of_bytes 16 (take 128 b))
 -- Round t of the twin's `shuffle`, with the schedule ws.
 abbrev pub round : List ℕ → ℕ → List ℕ → List ℕ
 round ws t h = shuffle_core_pre (get_or k384_512 t 0) (get_or ws t 0) h
+
+-- ── The streaming state ────────────────────────────────────────────────────────────────────
+
+-- How many bytes a state that has absorbed n bytes keeps in its buffer: those after the last
+-- whole block, or a whole block when n is a positive multiple of 128. HACL* keeps a full
+-- buffer until more data comes, so that `digest` always has a last block to pad.
+abbrev pub buffered : ℕ → ℕ
+buffered n = cond (eqb (n % 128) 0 && ltb 0 n) 128 (n % 128)
+
+-- A streaming state (its block state, buffer and total length) that has absorbed the message
+-- m, for the algorithm a: the total is m's length, the block state has processed all of m but
+-- the buffered bytes with the twin's `update_multi`, from a's initial value, and the buffer
+-- begins with those bytes.
+abbrev pub absorbed : Alg → List ℕ → List ℕ → ℕ → List ℕ → Type 0
+absorbed a bs buf total m =
+    (total ≡ length m)
+    × (bs ≡ update_multi (init a) (take (length m - buffered (length m)) m))
+    × (take (buffered (length m)) buf ≡ drop (length m - buffered (length m)) m)

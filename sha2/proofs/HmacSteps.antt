@@ -1,0 +1,152 @@
+-- HMAC's steps, as the code arranges them, are the twin's: the key block is `wrap`, the inner
+-- hash runs over the ipad block and the message, and the outer over the opad block and the
+-- inner hash. Lemmas that cite no goal.
+
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌
+from native.Bool use leb, leb-eq-false_iff, leb-eq-true_iff
+from native.List use
+    length-drop, drop, drop-append, drop-replicate, drop_of_length-le, length, length-append, length-eq-zero_iff,
+    length-replicate, length-take_of_le, replicate, take, take-append, take-take, take_of_length-le,
+    take_left as take-append_left, drop_left as drop-append_left
+from std.Bool use cond, false, true
+from std.List use List, [], append-nil, ◌++◌, ◌∷◌
+from std.Path use ap, ap₂, refl, sym, ◌∙◌, ◌≡◌
+from Rattle.fips180.specs.Sha2 use Alg, finish_md, hash, init, pad, update_multi
+from Rattle.fips180.specs.Hmac use wrap
+from Rattle.fips180.specs.Lemmas.Multi use hash-split, update_multi-append
+
+-- A key of at most 128 bytes, copied into the zeroed block.
+pub key-short : (a : Alg) (key : List ℕ) (kl : ℕ) → kl ≡ length key → kl ≤ 128 →
+    take 0 (replicate 128 0)
+      ++ ((((take 0 (take kl (take kl (drop 0 (replicate 128 0)))) ++ drop 0 (take kl key))
+            ++ drop kl (take kl (drop 0 (replicate 128 0))))
+          ++ drop kl (drop 0 (replicate 128 0))))
+    ≡ wrap a key
+key-short a key kl ek le =
+    let Z = replicate 128 0 in
+    let tk : take kl key ≡ key = take_of_length-le key {i = kl} (omega ek) in
+    let dz : drop kl (take kl Z) ≡ [] =
+        drop_of_length-le (take kl Z) {i = kl} (omega (length-take_of_le kl Z (omega (length-replicate {A = ℕ} 128 0)))) in
+    let rz : drop kl Z ≡ replicate (128 - length key) 0 = drop-replicate kl 128 0 ∙ ap (λ k. replicate (128 - k) 0) ek in
+    let c : leb (length key) 128 ≡ true = (leb-eq-true_iff (length key) 128).1 (omega (ek, le)) in
+    ap₂ (λ x y. (x ++ y) ++ drop kl Z) tk dz
+      ∙ ap₂ (λ x y. x ++ y) (append-nil key) rz
+      ∙ sym (ap (λ b. cond b key (hash a key) ++ replicate (128 - length (cond b key (hash a key))) 0) c)
+
+-- A key of more than 128 bytes, hashed into the first hl bytes of the zeroed block.
+pub key-long : (a : Alg) (key : List ℕ) (hl : ℕ) → 128 < length key → length (hash a key) ≡ hl → hl ≤ 128 →
+    take 0 (replicate 128 0)
+      ++ ((hash a key ++ drop hl (take hl (drop 0 (replicate 128 0)))) ++ drop hl (drop 0 (replicate 128 0)))
+    ≡ wrap a key
+key-long a key hl lk lh le =
+    let Z = replicate 128 0 in
+    let dz : drop hl (take hl Z) ≡ [] =
+        drop_of_length-le (take hl Z) {i = hl} (omega (length-take_of_le hl Z (omega (length-replicate {A = ℕ} 128 0)))) in
+    let rz : drop hl Z ≡ replicate (128 - length (hash a key)) 0 = drop-replicate hl 128 0 ∙ ap (λ k. replicate (128 - k) 0) (sym lh) in
+    let c : leb (length key) 128 ≡ false = (leb-eq-false_iff (length key) 128).1 lk in
+    ap (λ x. (hash a key ++ x) ++ drop hl Z) dz
+      ∙ ap₂ (λ x y. x ++ y) (append-nil (hash a key)) rz
+      ∙ sym (ap (λ b. cond b key (hash a key) ++ replicate (128 - length (cond b key (hash a key))) 0) c)
+
+-- The inner hash of an empty message: the ipad block and the padding, as `update_last` takes them.
+pub inner-empty : (a : Alg) (ip msg st0 : List ℕ) (tl : ℕ) → length ip ≡ 128 → length msg ≡ 0 → tl ≡ 128 →
+    finish_md a (update_multi (init a) (take 128 ip ++ pad tl)) ≡ hash a (ip ++ msg)
+inner-empty a ip msg st0 tl li ld et =
+    let nil : msg ≡ [] = (length-eq-zero_iff msg).0 ld in
+    let ti : take 128 ip ≡ ip ++ msg = take_of_length-le ip {i = 128} (omega li) ∙ sym (append-nil ip) ∙ ap (λ d. ip ++ d) (sym nil) in
+    let lt : tl ≡ length (ip ++ msg) = et ∙ omega (length-append ip msg, li, ld) in
+    ap₂ (λ x t. finish_md a (update_multi (init a) (x ++ pad t))) ti lt
+
+-- The inner hash of a message of fl + rl bytes: the ipad block, fl bytes of whole blocks, and
+-- the last rl with the padding.
+pub inner-full : (a : Alg) (ip msg s1 s2 s3 : List ℕ) (n0 rl fl tl : ℕ) → length ip ≡ 128 →
+    s1 ≡ update_multi (init a) (take (128 / 128 * 128) ip) →
+    s2 ≡ update_multi s1 (take (n0 * 128 / 128 * 128) (take fl (drop 0 msg))) →
+    s3 ≡ update_multi s2 (take rl (drop fl (drop 0 msg)) ++ pad tl) →
+    fl ≡ n0 * 128 → fl + rl ≡ length msg → tl ≡ 128 + fl + rl →
+    finish_md a s3 ≡ hash a (ip ++ msg)
+inner-full a ip msg s1 s2 s3 n0 rl fl tl li e1 e2 e3 ef er et =
+    let t1 : take (128 / 128 * 128) ip ≡ ip = take_of_length-le ip {i = 128 / 128 * 128} (omega li) in
+    let t2 : take (n0 * 128 / 128 * 128) (take fl msg) ≡ take fl msg =
+        let m : n0 * 128 / 128 * 128 ≡ fl = omega ef in
+        ap (λ k. take k (take fl msg)) m ∙ take-take fl fl msg ∙ ap (λ k. take k msg) (omega) in
+    let t3 : take rl (drop fl msg) ≡ drop fl msg =
+        let ld : length (drop fl msg) ≡ rl = length-drop fl msg ∙ omega er in
+        take_of_length-le (drop fl msg) {i = rl} (omega ld) in
+    let ta : take (128 + fl) (ip ++ msg) ≡ ip ++ take fl msg =
+        take-append (128 + fl) ip msg
+          ∙ ap₂ (λ x y. x ++ y) (take_of_length-le ip {i = 128 + fl} (omega li))
+              (ap (λ k. take k msg) (omega li)) in
+    let da : drop (128 + fl) (ip ++ msg) ≡ drop fl msg =
+        drop-append (128 + fl) ip msg
+          ∙ ap₂ (λ x y. x ++ y) (drop_of_length-le ip {i = 128 + fl} (omega li))
+              (ap (λ k. drop k msg) (omega li)) in
+    let lt : tl ≡ length (ip ++ msg) = et ∙ omega (length-append ip msg, li, er) in
+    let lip : length ip % 128 ≡ 0 = omega li in
+    ap (finish_md a)
+      (e3 ∙ ap₂ (λ s x. update_multi s (x ++ pad tl)) (e2 ∙ ap₂ (λ s x. update_multi s x) (e1 ∙ ap (update_multi (init a)) t1) t2) t3
+        ∙ sym (ap (λ s. update_multi s (drop fl msg ++ pad tl)) (update_multi-append (init a) ip (take fl msg) lip))
+        ∙ ap₂ (λ x y. update_multi (update_multi (init a) x) (y ++ pad tl)) (sym ta) (sym da)
+        ∙ ap (λ t. update_multi (update_multi (init a) (take (128 + fl) (ip ++ msg))) (drop (128 + fl) (ip ++ msg) ++ pad t)) lt)
+      ∙ sym (hash-split a (ip ++ msg) (128 + fl) (omega (length-append ip msg, li, er)) (omega ef))
+
+-- The outer hash: the opad block, and the inner hash, which `finish` left in the first hl bytes
+-- of a buffer.
+pub outer : (a : Alg) (op h1 rest s1 s2 s3 : List ℕ) (n0 rl fl tl hl : ℕ) → length op ≡ 128 → length h1 ≡ hl →
+    s1 ≡ update_multi (init a) (take (128 / 128 * 128) op) →
+    s2 ≡ update_multi s1 (take (n0 * 128 / 128 * 128) (take fl (drop 0 (drop 0 (h1 ++ rest))))) →
+    s3 ≡ update_multi s2 (take rl (drop fl (drop 0 (drop 0 (h1 ++ rest)))) ++ pad tl) →
+    n0 ≡ 0 → fl ≡ 0 → rl ≡ hl → tl ≡ 128 + fl + rl →
+    finish_md a s3 ≡ hash a (op ++ h1)
+outer a op h1 rest s1 s2 s3 n0 rl fl tl hl lo lh e1 e2 e3 en ef er et =
+    let t1 : take (128 / 128 * 128) op ≡ op = take_of_length-le op {i = 128 / 128 * 128} (omega lo) in
+    let t2 : take (n0 * 128 / 128 * 128) (take fl (h1 ++ rest)) ≡ [] =
+        let m : n0 * 128 / 128 * 128 ≡ 0 = omega en in ap (λ k. take k (take fl (h1 ++ rest))) m in
+    let t3 : take rl (drop fl (h1 ++ rest)) ≡ h1 =
+        ap₂ (λ k j. take k (drop j (h1 ++ rest))) er ef
+          ∙ ap (λ k. take k (h1 ++ rest)) (sym lh) ∙ take-append_left h1 rest in
+    let lt : tl ≡ length (op ++ h1) = et ∙ omega (length-append op h1, lo, lh, ef, er) in
+    let lop : length op % 128 ≡ 0 = omega lo in
+    let l128 : 128 ≡ length op = sym lo in
+    let tk : take 128 (op ++ h1) ≡ op = ap (λ k. take k (op ++ h1)) l128 ∙ take-append_left op h1 in
+    let dk : drop 128 (op ++ h1) ≡ h1 = ap (λ k. drop k (op ++ h1)) l128 ∙ drop-append_left op h1 in
+    ap (finish_md a)
+      (e3 ∙ ap₂ (λ s x. update_multi s (x ++ pad tl)) (e2 ∙ ap (update_multi s1) t2 ∙ e1 ∙ ap (update_multi (init a)) t1) t3
+        ∙ ap₂ (λ x y. update_multi (update_multi (init a) x) (y ++ pad tl)) (sym tk) (sym dk)
+        ∙ ap (λ t. update_multi (update_multi (init a) (take 128 (op ++ h1))) (drop 128 (op ++ h1) ++ pad t)) lt)
+      ∙ sym (hash-split a (op ++ h1) 128 (omega (length-append op h1, lo)) (omega))
+
+-- The key block, from the code's facts: the zeroed block split at 0 and at ite, the key copied
+-- into the first part (a short key), or its hash written there (a long one).
+pub key-block-short : (a : Alg) (key kb n0n n1n n0o n1o b2 z0o z0n z1o z1n bi ir ks : List ℕ) (kl ite : ℕ) →
+    kl ≡ length key → kl ≤ 128 → ite ≡ kl →
+    kb ≡ n0n ++ n1n → n0n ≡ n0o → n0o ≡ take 0 (replicate 128 0) → n1n ≡ b2 → b2 ≡ z0n ++ z1n →
+    z0n ≡ bi → bi ≡ (take 0 (take kl z0o) ++ ir) ++ drop kl z0o → ir ≡ ks → ks ≡ drop 0 (take kl key) →
+    z0o ≡ take ite n1o → n1o ≡ drop 0 (replicate 128 0) → z1n ≡ z1o → z1o ≡ drop ite n1o →
+    kb ≡ wrap a key
+key-block-short a key kb n0n n1n n0o n1o b2 z0o z0n z1o z1n bi ir ks kl ite ek le ei
+    ekb e0n e0o e1n eb2 ez0n ebi eir eks ez0o en1o ez1n ez1o =
+    let Z = replicate 128 0 in
+    let z0 : z0o ≡ take kl (drop 0 Z) = ez0o ∙ ap₂ (λ k l. take k l) ei en1o in
+    let z1 : z1n ≡ drop kl (drop 0 Z) = ez1n ∙ ez1o ∙ ap₂ (λ k l. drop k l) ei en1o in
+    let w0 : z0n ≡ (take 0 (take kl (take kl (drop 0 Z))) ++ drop 0 (take kl key)) ++ drop kl (take kl (drop 0 Z)) =
+        ez0n ∙ ebi ∙ ap₂ (λ x y. (take 0 (take kl x) ++ y) ++ drop kl x) z0 (eir ∙ eks) in
+    ekb ∙ ap₂ (λ x y. x ++ y) (e0n ∙ e0o) (e1n ∙ eb2 ∙ ap₂ (λ x y. x ++ y) w0 z1) ∙ key-short a key kl ek le
+
+pub key-block-long : (a : Alg) (key kb n0n n1n n0o n1o b2 z0o z0n z1o z1n bh : List ℕ) (kl ite hl : ℕ) →
+    kl ≡ length key → 128 < kl → ite ≡ hl → hl ≤ 128 →
+    kb ≡ n0n ++ n1n → n0n ≡ n0o → n0o ≡ take 0 (replicate 128 0) → n1n ≡ b2 → b2 ≡ z0n ++ z1n →
+    z0n ≡ bh → bh ≡ hash a key ++ drop hl z0o → length bh ≡ length z0o →
+    z0o ≡ take ite n1o → n1o ≡ drop 0 (replicate 128 0) → z1n ≡ z1o → z1o ≡ drop ite n1o →
+    kb ≡ wrap a key
+key-block-long a key kb n0n n1n n0o n1o b2 z0o z0n z1o z1n bh kl ite hl ek lk ei le
+    ekb e0n e0o e1n eb2 ez0n ebh lbh ez0o en1o ez1n ez1o =
+    let Z = replicate 128 0 in
+    let z0 : z0o ≡ take hl (drop 0 Z) = ez0o ∙ ap₂ (λ k l. take k l) ei en1o in
+    let z1 : z1n ≡ drop hl (drop 0 Z) = ez1n ∙ ez1o ∙ ap₂ (λ k l. drop k l) ei en1o in
+    let lz0 : length z0o ≡ hl = ap length z0 ∙ length-take_of_le hl (drop 0 Z) (omega (length-replicate {A = ℕ} 128 0, le)) in
+    let lh : length (hash a key) ≡ hl =
+        omega (ap length ebh ∙ length-append (hash a key) (drop hl z0o), length-drop hl z0o, lbh, lz0) in
+    let w0 : z0n ≡ hash a key ++ drop hl (take hl (drop 0 Z)) = ez0n ∙ ebh ∙ ap (λ x. hash a key ++ drop hl x) z0 in
+    ekb ∙ ap₂ (λ x y. x ++ y) (e0n ∙ e0o) (e1n ∙ eb2 ∙ ap₂ (λ x y. x ++ y) w0 z1)
+      ∙ key-long a key hl (omega (ek, lk)) lh le

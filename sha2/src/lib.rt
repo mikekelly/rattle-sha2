@@ -7,3 +7,4 @@
 mod fstar;
 mod lowstar;
 mod hacl;
+mod hmac;

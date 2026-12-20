@@ -1,0 +1,282 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Hmac ⦃this_target : ThisTarget⦄ where
+
+-- HMAC: the key block is the twin's `wrap`, the pads its `xor`s, and the two hashes its.
+
+from Rattle.sha2.crate.needs use
+    hmac-compute_sha2_384-loop-i-preserved-goal, hmac-compute_sha2_384-loop-i-2-preserved-goal,
+    hmac-compute_sha2_384-returns-goal,
+    hmac-compute_sha2_512-loop-i-preserved-goal, hmac-compute_sha2_512-loop-i-2-preserved-goal,
+    hmac-compute_sha2_512-returns-goal
+from Rattle.sha2.crate.proofs.Pads use pad-done, pad-step
+from Rattle.sha2.crate.proofs.HmacSteps use inner-empty, inner-full, key-block-long, key-block-short, outer
+from Rattle.fips180.specs.Sha2 use SHA2_384, SHA2_512, finish_md, hash, pad, update_multi
+from Rattle.fips180.specs.Hmac use wrap, xor
+from RattleLanguage.Target use address_space
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌
+from native.List use drop, length, length-append, length-drop, take
+from std.List use ◌++◌
+from std.Logic use inl, inr
+from std.Path use ap, ap₂, refl, sym, ◌∙◌, ◌≡◌
+
+pub hmac-compute_sha2_384-loop-i-preserved {𝓁} : hmac-compute_sha2_384-loop-i-preserved-goal {𝓁}
+hmac-compute_sha2_384-loop-i-preserved known =
+    pad-step 54 known.borrow-split_at_mut.new known.loop-i.ipad known.loop-i.i ((known.loop-i.i + 1) % address_space known.target)
+      known.element-ipad.value known.element-key_block.value known.ranges-loop-i.ipad-length known.loop-i-test.is
+      (rw known.wide_words.address_space (omega (known.loop-i-test.is)))
+      known.loop-i.invariant known.element-ipad.is known.element-key_block.is
+
+pub hmac-compute_sha2_384-loop-i-2-preserved {𝓁} : hmac-compute_sha2_384-loop-i-2-preserved-goal {𝓁}
+hmac-compute_sha2_384-loop-i-2-preserved known =
+    pad-step 92 known.borrow-split_at_mut.new known.loop-i-2.opad known.loop-i-2.i ((known.loop-i-2.i + 1) % address_space known.target)
+      known.element-opad.value known.element-key_block.value known.ranges-loop-i-2.opad-length known.loop-i-2-test.is
+      (rw known.wide_words.address_space (omega (known.loop-i-2-test.is)))
+      known.loop-i-2.invariant known.element-opad.is known.element-key_block.is
+
+pub hmac-compute_sha2_512-loop-i-preserved {𝓁} : hmac-compute_sha2_512-loop-i-preserved-goal {𝓁}
+hmac-compute_sha2_512-loop-i-preserved known =
+    pad-step 54 known.borrow-split_at_mut.new known.loop-i.ipad known.loop-i.i ((known.loop-i.i + 1) % address_space known.target)
+      known.element-ipad.value known.element-key_block.value known.ranges-loop-i.ipad-length known.loop-i-test.is
+      (rw known.wide_words.address_space (omega (known.loop-i-test.is)))
+      known.loop-i.invariant known.element-ipad.is known.element-key_block.is
+
+pub hmac-compute_sha2_512-loop-i-2-preserved {𝓁} : hmac-compute_sha2_512-loop-i-2-preserved-goal {𝓁}
+hmac-compute_sha2_512-loop-i-2-preserved known =
+    pad-step 92 known.borrow-split_at_mut.new known.loop-i-2.opad known.loop-i-2.i ((known.loop-i-2.i + 1) % address_space known.target)
+      known.element-opad.value known.element-key_block.value known.ranges-loop-i-2.opad-length known.loop-i-2-test.is
+      (rw known.wide_words.address_space (omega (known.loop-i-2-test.is)))
+      known.loop-i-2.invariant known.element-opad.is known.element-key_block.is
+
+pub hmac-compute_sha2_384-returns {𝓁} : hmac-compute_sha2_384-returns-goal {𝓁}
+hmac-compute_sha2_384-returns known =
+    let a = SHA2_384 in
+    let key = known.args.key.now in
+    let dat = known.args.data.now in
+    let kl = known.len-key_len.result in
+    let dl = known.len-data_len.result in
+    let ite = known.if-key_len-le128.ite in
+    let kb = known.borrow-split_at_mut.new in
+    let ek : kl ≡ length key = known.len-key_len.ensures.value in
+    let ed : dl ≡ length dat = known.len-data_len.ensures.value in
+    let nk = known.split_at_mut-nkey in
+    let zs = known.split_at_mut-zeroes in
+    let KB : kb ≡ wrap a key = elim known.if-key_len-le128-2.branch [
+      inl way ↦
+        let ei : ite ≡ kl = elim known.if-key_len-le128.branch [
+            inl w ↦ w.ite-is | inr w ↦ absurd (omega (w.if-key_len-le128.is, way.if-key_len-le128-2.is)) ] in
+        key-block-short a key kb nk.result.0.new nk.result.1.new nk.result.0.old nk.result.1.old
+          known.borrow-split_at_mut-2.new zs.result.0.old zs.result.0.new zs.result.1.old zs.result.1.new
+          way.borrow-index.new way.index.result.new way.index-then-key_len-le128.result.now kl ite
+          ek way.if-key_len-le128-2.is ei
+          nk.ensures.writes_back way.end-nkey.0 nk.ensures.front way.end-nkey.1.0 zs.ensures.writes_back
+          way.end-zeroes.0 way.index.ensures.value.1 way.copy_from_slice.ensures.value way.index-then-key_len-le128.ensures.value
+          zs.ensures.front nk.ensures.rest way.end-zeroes.1.0 zs.ensures.rest
+    | inr way ↦
+        let ei : ite ≡ 48 = elim known.if-key_len-le128.branch [
+            inl w ↦ absurd (omega (w.if-key_len-le128.is, way.if-key_len-le128-2.is)) | inr w ↦ w.ite-is ] in
+        key-block-long a key kb nk.result.0.new nk.result.1.new nk.result.0.old nk.result.1.old
+          known.borrow-split_at_mut-2.new zs.result.0.old zs.result.0.new zs.result.1.old zs.result.1.new
+          way.borrow-hash_384.new kl ite 48
+          ek way.if-key_len-le128-2.is ei (omega)
+          nk.ensures.writes_back way.end-nkey.0 nk.ensures.front way.end-nkey.1.0 zs.ensures.writes_back
+          way.end-zeroes.0 way.hash_384.ensures.value way.borrow-hash_384.length
+          zs.ensures.front nk.ensures.rest way.end-zeroes.1.0 zs.ensures.rest
+    ] in
+    let lkb : length kb ≡ 128 = elim known.if-key_len-le128-2.branch [
+      inl way ↦ way.ranges-returned-key_block.key_block-length
+    | inr way ↦ way.ranges-returned-key_block.key_block-length
+    ] in
+    let ip = known.loop-i.ipad in
+    let op = known.loop-i-2.opad in
+    let lip : length ip ≡ 128 = known.ranges-loop-i.ipad-length in
+    let lop : length op ≡ 128 = known.ranges-loop-i-2.opad-length in
+    let IP : ip ≡ xor 54 (wrap a key) =
+        pad-done 54 kb ip known.loop-i.i (omega (known.loop-i-test.is, known.loop-i.is-between)) lip lkb known.loop-i.invariant
+          ∙ ap (xor 54) KB in
+    let OP : op ≡ xor 92 (wrap a key) =
+        pad-done 92 kb op known.loop-i-2.i (omega (known.loop-i-2-test.is, known.loop-i-2.is-between)) lop lkb known.loop-i-2.invariant
+          ∙ ap (xor 92) KB in
+    let s = known.if-data_len-eq0.s in
+    let H1 : finish_md a s ≡ hash a (ip ++ dat) = elim known.if-data_len-eq0.branch [
+      inl way ↦
+        ap (finish_md a) (way.s-is ∙ way.sha384_update_last.ensures.value
+            ∙ ap (λ s0. update_multi s0 (take 128 ip ++ pad way.add.result)) known.sha384_init.ensures.value)
+          ∙ inner-empty a ip dat s way.add.result lip (omega (ed, way.if-data_len-eq0.is))
+              (omega (way.add.ensures.value, way.uint64_to_uint128.ensures.value, way.uint64_to_uint128-then-data_len-eq0.ensures.value))
+    | inr way ↦
+        let n0 = way.after-if-n_blocks-gt0.scrut-field-0 in
+        let rl = way.after-if-n_blocks-gt0.scrut-field-1 in
+        let fl = way.full_blocks_len.result in
+        let er : fl + rl ≡ length dat = elim way.after-if-n_blocks-gt0.branch [
+            inl w ↦ omega (w.scrut-field-0-is, w.scrut-field-1-is, w.n_blocks_.is, w.if-n_blocks-gt0.is, way.n_blocks.is, way.full_blocks_len.is, ed)
+          | inr w ↦ omega (w.scrut-field-0-is, w.scrut-field-1-is, way.n_blocks.is, way.rem.is, way.full_blocks_len.is, ed)
+          ] in
+        let tl = way.add-else-data_len-eq0-2.result in
+        let et : tl ≡ 128 + fl + rl =
+            omega (way.add-else-data_len-eq0-2.ensures.value, way.add-else-data_len-eq0.ensures.value,
+              way.uint64_to_uint128-else-data_len-eq0.ensures.value, way.uint64_to_uint128-else-data_len-eq0-2.ensures.value,
+              way.uint64_to_uint128-else-data_len-eq0-3.ensures.value) in
+        let full1 = way.split_at-full_blocks.ensures.rest in
+        inner-full a ip dat way.borrow-sha384_update_nblocks.new way.borrow-sha384_update_nblocks-else-data_len-eq0.new s n0 rl fl tl lip
+          (way.sha384_update_nblocks.ensures.value
+            ∙ ap (λ s0. update_multi s0 (take (128 / 128 * 128) ip)) known.sha384_init.ensures.value)
+          (way.sha384_update_nblocks-else-data_len-eq0.ensures.value
+            ∙ ap (λ x. update_multi way.borrow-sha384_update_nblocks.new (take (n0 * 128 / 128 * 128) x))
+                (way.split_at-rem0.ensures.front ∙ ap (take fl) full1))
+          (way.s-is ∙ way.sha384_update_last-else-data_len-eq0.ensures.value
+            ∙ ap (λ x. update_multi way.borrow-sha384_update_nblocks-else-data_len-eq0.new (take rl x ++ pad tl))
+                (way.split_at-rem0.ensures.rest ∙ ap (drop fl) full1))
+          way.full_blocks_len.is er et
+    ] in
+    let d1 = known.split_at_mut-dst1 in
+    let h1 = finish_md a s in
+    let buf = known.borrow-sha384_finish.new in
+    let rest = drop 48 d1.result.1.old in
+    let ebuf : buf ≡ h1 ++ rest = known.sha384_finish.ensures.value in
+    let lh1 : length h1 ≡ 48 =
+        omega (ap length ebuf ∙ length-append h1 rest, length-drop 48 d1.result.1.old, known.borrow-sha384_finish.length,
+          ap length d1.ensures.rest ∙ length-drop 0 ip, lip) in
+    let n0 = known.after-if-n_blocks-gt0-2.scrut-field-0 in
+    let rl = known.after-if-n_blocks-gt0-2.scrut-field-1 in
+    let fl = known.full_blocks_len.result in
+    let tl = known.add-3.result in
+    let cs : (n0 ≡ 0) × (rl ≡ 48) = elim known.after-if-n_blocks-gt0-2.branch [
+        inl w ↦ absurd (omega (w.if-n_blocks-gt0-2.is, known.n_blocks.is))
+      | inr w ↦ (omega (w.scrut-field-0-is, known.n_blocks.is), omega (w.scrut-field-1-is, known.rem.is))
+      ] in
+    let hb : known.split_at-hash1.result.1.now ≡ drop 0 (h1 ++ rest) = known.split_at-hash1.ensures.rest ∙ ap (drop 0) ebuf in
+    let full2 = known.split_at-full_blocks-2.ensures.rest ∙ ap (drop 0) hb in
+    let H2 : finish_md a known.borrow-sha384_update_last-2.new ≡ hash a (op ++ h1) =
+        outer a op h1 rest known.borrow-sha384_update_nblocks-2.new known.borrow-sha384_update_nblocks-3.new
+          known.borrow-sha384_update_last-2.new n0 rl fl tl 48 lop lh1
+          (known.sha384_update_nblocks-2.ensures.value
+            ∙ ap (λ s0. update_multi s0 (take (128 / 128 * 128) op)) known.sha384_init-2.ensures.value)
+          (known.sha384_update_nblocks-3.ensures.value
+            ∙ ap (λ x. update_multi known.borrow-sha384_update_nblocks-2.new (take (n0 * 128 / 128 * 128) x))
+                (known.split_at-rem0-2.ensures.front ∙ ap (take fl) full2))
+          (known.sha384_update_last-2.ensures.value
+            ∙ ap (λ x. update_multi known.borrow-sha384_update_nblocks-3.new (take rl x ++ pad tl))
+                (known.split_at-rem0-2.ensures.rest ∙ ap (drop fl) full2))
+          cs.0 (omega (known.full_blocks_len.is, cs.0)) cs.1
+          (omega (known.add-3.ensures.value, known.add-2.ensures.value, known.uint64_to_uint128-2.ensures.value,
+            known.uint64_to_uint128-3.ensures.value, known.uint64_to_uint128-4.ensures.value)) in
+    known.end-dst ∙ known.sha384_finish-2.ensures.value
+      ∙ ap (λ x. x ++ drop 48 known.args.dst.old)
+          (H2 ∙ ap (λ h. hash a (op ++ h)) H1 ∙ ap₂ (λ o i. hash a (o ++ hash a (i ++ dat))) OP IP)
+
+pub hmac-compute_sha2_512-returns {𝓁} : hmac-compute_sha2_512-returns-goal {𝓁}
+hmac-compute_sha2_512-returns known =
+    let a = SHA2_512 in
+    let key = known.args.key.now in
+    let dat = known.args.data.now in
+    let kl = known.len-key_len.result in
+    let dl = known.len-data_len.result in
+    let ite = known.if-key_len-le128.ite in
+    let kb = known.borrow-split_at_mut.new in
+    let ek : kl ≡ length key = known.len-key_len.ensures.value in
+    let ed : dl ≡ length dat = known.len-data_len.ensures.value in
+    let nk = known.split_at_mut-nkey in
+    let zs = known.split_at_mut-zeroes in
+    let KB : kb ≡ wrap a key = elim known.if-key_len-le128-2.branch [
+      inl way ↦
+        let ei : ite ≡ kl = elim known.if-key_len-le128.branch [
+            inl w ↦ w.ite-is | inr w ↦ absurd (omega (w.if-key_len-le128.is, way.if-key_len-le128-2.is)) ] in
+        key-block-short a key kb nk.result.0.new nk.result.1.new nk.result.0.old nk.result.1.old
+          known.borrow-split_at_mut-2.new zs.result.0.old zs.result.0.new zs.result.1.old zs.result.1.new
+          way.borrow-index.new way.index.result.new way.index-then-key_len-le128.result.now kl ite
+          ek way.if-key_len-le128-2.is ei
+          nk.ensures.writes_back way.end-nkey.0 nk.ensures.front way.end-nkey.1.0 zs.ensures.writes_back
+          way.end-zeroes.0 way.index.ensures.value.1 way.copy_from_slice.ensures.value way.index-then-key_len-le128.ensures.value
+          zs.ensures.front nk.ensures.rest way.end-zeroes.1.0 zs.ensures.rest
+    | inr way ↦
+        let ei : ite ≡ 64 = elim known.if-key_len-le128.branch [
+            inl w ↦ absurd (omega (w.if-key_len-le128.is, way.if-key_len-le128-2.is)) | inr w ↦ w.ite-is ] in
+        key-block-long a key kb nk.result.0.new nk.result.1.new nk.result.0.old nk.result.1.old
+          known.borrow-split_at_mut-2.new zs.result.0.old zs.result.0.new zs.result.1.old zs.result.1.new
+          way.borrow-hash_512.new kl ite 64
+          ek way.if-key_len-le128-2.is ei (omega)
+          nk.ensures.writes_back way.end-nkey.0 nk.ensures.front way.end-nkey.1.0 zs.ensures.writes_back
+          way.end-zeroes.0 way.hash_512.ensures.value way.borrow-hash_512.length
+          zs.ensures.front nk.ensures.rest way.end-zeroes.1.0 zs.ensures.rest
+    ] in
+    let lkb : length kb ≡ 128 = elim known.if-key_len-le128-2.branch [
+      inl way ↦ way.ranges-returned-key_block.key_block-length
+    | inr way ↦ way.ranges-returned-key_block.key_block-length
+    ] in
+    let ip = known.loop-i.ipad in
+    let op = known.loop-i-2.opad in
+    let lip : length ip ≡ 128 = known.ranges-loop-i.ipad-length in
+    let lop : length op ≡ 128 = known.ranges-loop-i-2.opad-length in
+    let IP : ip ≡ xor 54 (wrap a key) =
+        pad-done 54 kb ip known.loop-i.i (omega (known.loop-i-test.is, known.loop-i.is-between)) lip lkb known.loop-i.invariant
+          ∙ ap (xor 54) KB in
+    let OP : op ≡ xor 92 (wrap a key) =
+        pad-done 92 kb op known.loop-i-2.i (omega (known.loop-i-2-test.is, known.loop-i-2.is-between)) lop lkb known.loop-i-2.invariant
+          ∙ ap (xor 92) KB in
+    let s = known.if-data_len-eq0.s in
+    let H1 : finish_md a s ≡ hash a (ip ++ dat) = elim known.if-data_len-eq0.branch [
+      inl way ↦
+        ap (finish_md a) (way.s-is ∙ way.sha512_update_last.ensures.value
+            ∙ ap (λ s0. update_multi s0 (take 128 ip ++ pad way.add.result)) known.sha512_init.ensures.value)
+          ∙ inner-empty a ip dat s way.add.result lip (omega (ed, way.if-data_len-eq0.is))
+              (omega (way.add.ensures.value, way.uint64_to_uint128.ensures.value, way.uint64_to_uint128-then-data_len-eq0.ensures.value))
+    | inr way ↦
+        let n0 = way.after-if-n_blocks-gt0.scrut-field-0 in
+        let rl = way.after-if-n_blocks-gt0.scrut-field-1 in
+        let fl = way.full_blocks_len.result in
+        let er : fl + rl ≡ length dat = elim way.after-if-n_blocks-gt0.branch [
+            inl w ↦ omega (w.scrut-field-0-is, w.scrut-field-1-is, w.n_blocks_.is, w.if-n_blocks-gt0.is, way.n_blocks.is, way.full_blocks_len.is, ed)
+          | inr w ↦ omega (w.scrut-field-0-is, w.scrut-field-1-is, way.n_blocks.is, way.rem.is, way.full_blocks_len.is, ed)
+          ] in
+        let tl = way.add-else-data_len-eq0-2.result in
+        let et : tl ≡ 128 + fl + rl =
+            omega (way.add-else-data_len-eq0-2.ensures.value, way.add-else-data_len-eq0.ensures.value,
+              way.uint64_to_uint128-else-data_len-eq0.ensures.value, way.uint64_to_uint128-else-data_len-eq0-2.ensures.value,
+              way.uint64_to_uint128-else-data_len-eq0-3.ensures.value) in
+        let full1 = way.split_at-full_blocks.ensures.rest in
+        inner-full a ip dat way.borrow-sha512_update_nblocks.new way.borrow-sha512_update_nblocks-else-data_len-eq0.new s n0 rl fl tl lip
+          (way.sha512_update_nblocks.ensures.value
+            ∙ ap (λ s0. update_multi s0 (take (128 / 128 * 128) ip)) known.sha512_init.ensures.value)
+          (way.sha512_update_nblocks-else-data_len-eq0.ensures.value
+            ∙ ap (λ x. update_multi way.borrow-sha512_update_nblocks.new (take (n0 * 128 / 128 * 128) x))
+                (way.split_at-rem0.ensures.front ∙ ap (take fl) full1))
+          (way.s-is ∙ way.sha512_update_last-else-data_len-eq0.ensures.value
+            ∙ ap (λ x. update_multi way.borrow-sha512_update_nblocks-else-data_len-eq0.new (take rl x ++ pad tl))
+                (way.split_at-rem0.ensures.rest ∙ ap (drop fl) full1))
+          way.full_blocks_len.is er et
+    ] in
+    let d1 = known.split_at_mut-dst1 in
+    let h1 = finish_md a s in
+    let buf = known.borrow-sha512_finish.new in
+    let rest = drop 64 d1.result.1.old in
+    let ebuf : buf ≡ h1 ++ rest = known.sha512_finish.ensures.value in
+    let lh1 : length h1 ≡ 64 =
+        omega (ap length ebuf ∙ length-append h1 rest, length-drop 64 d1.result.1.old, known.borrow-sha512_finish.length,
+          ap length d1.ensures.rest ∙ length-drop 0 ip, lip) in
+    let n0 = known.after-if-n_blocks-gt0-2.scrut-field-0 in
+    let rl = known.after-if-n_blocks-gt0-2.scrut-field-1 in
+    let fl = known.full_blocks_len.result in
+    let tl = known.add-3.result in
+    let cs : (n0 ≡ 0) × (rl ≡ 64) = elim known.after-if-n_blocks-gt0-2.branch [
+        inl w ↦ absurd (omega (w.if-n_blocks-gt0-2.is, known.n_blocks.is))
+      | inr w ↦ (omega (w.scrut-field-0-is, known.n_blocks.is), omega (w.scrut-field-1-is, known.rem.is))
+      ] in
+    let hb : known.split_at-hash1.result.1.now ≡ drop 0 (h1 ++ rest) = known.split_at-hash1.ensures.rest ∙ ap (drop 0) ebuf in
+    let full2 = known.split_at-full_blocks-2.ensures.rest ∙ ap (drop 0) hb in
+    let H2 : finish_md a known.borrow-sha512_update_last-2.new ≡ hash a (op ++ h1) =
+        outer a op h1 rest known.borrow-sha512_update_nblocks-2.new known.borrow-sha512_update_nblocks-3.new
+          known.borrow-sha512_update_last-2.new n0 rl fl tl 64 lop lh1
+          (known.sha512_update_nblocks-2.ensures.value
+            ∙ ap (λ s0. update_multi s0 (take (128 / 128 * 128) op)) known.sha512_init-2.ensures.value)
+          (known.sha512_update_nblocks-3.ensures.value
+            ∙ ap (λ x. update_multi known.borrow-sha512_update_nblocks-2.new (take (n0 * 128 / 128 * 128) x))
+                (known.split_at-rem0-2.ensures.front ∙ ap (take fl) full2))
+          (known.sha512_update_last-2.ensures.value
+            ∙ ap (λ x. update_multi known.borrow-sha512_update_nblocks-3.new (take rl x ++ pad tl))
+                (known.split_at-rem0-2.ensures.rest ∙ ap (drop fl) full2))
+          cs.0 (omega (known.full_blocks_len.is, cs.0)) cs.1
+          (omega (known.add-3.ensures.value, known.add-2.ensures.value, known.uint64_to_uint128-2.ensures.value,
+            known.uint64_to_uint128-3.ensures.value, known.uint64_to_uint128-4.ensures.value)) in
+    known.end-dst ∙ known.sha512_finish-2.ensures.value
+      ∙ ap (λ x. x ++ drop 64 known.args.dst.old)
+          (H2 ∙ ap (λ h. hash a (op ++ h)) H1 ∙ ap₂ (λ o i. hash a (o ++ hash a (i ++ dat))) OP IP)

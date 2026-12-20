@@ -270,9 +270,10 @@ pub fn sha512_update_last(totlen: fstar::uint128::uint128, len: usize, b: &[u8],
     }
 }
 
-/// The state's words as big-endian bytes, all 64 of them.
-pub fn sha512_finish(st: &[u64; 8], h: &mut [u8; 64])
-    ensures { h.new ≡ fips.finish_md fips.SHA2_512 st.now }
+/// The state's words as big-endian bytes, all 64 of them, into the first 64 bytes of `h`.
+pub fn sha512_finish(st: &[u64; 8], h: &mut [u8])
+    requires { 64 ≤ length h.old }
+    ensures { h.new ≡ fips.finish_md fips.SHA2_512 st.now ++ drop 64 h.old }
 {
     let mut hbuf: [u8; 64] = [0u8; 64];
     for i in 0u32..8u32 {
@@ -287,9 +288,28 @@ pub fn sha384_init(hash: &mut [u64; 8])
     *hash = h384
 }
 
-/// The state's first six words as big-endian bytes: the 48 bytes of a SHA-384 digest.
-pub fn sha384_finish(st: &[u64; 8], h: &mut [u8; 48])
-    ensures { h.new ≡ fips.finish_md fips.SHA2_384 st.now }
+pub fn sha384_update_nblocks(len: usize, b: &[u8], st: &mut [u64; 8])
+    requires { len ≤ length b.now }
+    ensures { st.new ≡ fips.update_multi st.old (take (len / 128 * 128) b.now) }
+{
+    sha512_update_nblocks(len, b, st)
+}
+
+pub fn sha384_update_last(totlen: fstar::uint128::uint128, len: usize, b: &[u8], st: &mut [u64; 8])
+    requires short { len ≤ 128 }
+    requires within { len ≤ length b.now }
+    requires whole { (len ≤ totlen) × ((totlen - len) % 128 ≡ 0) }
+    requires most { totlen ≤ fips.max_input_length }
+    ensures { st.new ≡ fips.update_multi st.old (take len b.now ++ fips.pad totlen) }
+{
+    sha512_update_last(totlen, len, b, st)
+}
+
+/// The state's first six words as big-endian bytes, the 48 bytes of a SHA-384 digest, into
+/// the first 48 bytes of `h`.
+pub fn sha384_finish(st: &[u64; 8], h: &mut [u8])
+    requires { 48 ≤ length h.old }
+    ensures { h.new ≡ fips.finish_md fips.SHA2_384 st.now ++ drop 48 h.old }
 {
     let mut hbuf: [u8; 64] = [0u8; 64];
     for i in 0u32..8u32 {
@@ -298,9 +318,10 @@ pub fn sha384_finish(st: &[u64; 8], h: &mut [u8; 48])
     h[0usize..48usize].copy_from_slice(&hbuf[0usize..48usize])
 }
 
-/// SHA-512 of `input`, into `output`.
-pub fn hash_512(output: &mut [u8; 64], input: &[u8])
-    ensures { output.new ≡ fips.hash fips.SHA2_512 input.now }
+/// SHA-512 of `input`, into the first 64 bytes of `output`.
+pub fn hash_512(output: &mut [u8], input: &[u8])
+    requires { 64 ≤ length output.old }
+    ensures { output.new ≡ fips.hash fips.SHA2_512 input.now ++ drop 64 output.old }
 {
     let ib: &[u8] = input;
     let input_len: usize = input.len();
@@ -316,9 +337,10 @@ pub fn hash_512(output: &mut [u8; 64], input: &[u8])
     sha512_finish(&st, output)
 }
 
-/// SHA-384 of `input`, into `output`.
-pub fn hash_384(output: &mut [u8; 48], input: &[u8])
-    ensures { output.new ≡ fips.hash fips.SHA2_384 input.now }
+/// SHA-384 of `input`, into the first 48 bytes of `output`.
+pub fn hash_384(output: &mut [u8], input: &[u8])
+    requires { 48 ≤ length output.old }
+    ensures { output.new ≡ fips.hash fips.SHA2_384 input.now ++ drop 48 output.old }
 {
     let ib: &[u8] = input;
     let input_len: usize = input.len();
@@ -332,4 +354,261 @@ pub fn hash_384(output: &mut [u8; 48], input: &[u8])
     let lb: (&[u8], &[u8]) = b0.split_at(input_len - rem1);
     sha512_update_last(len_, rem, lb.1, &mut st);
     sha384_finish(&st, output)
+}
+
+/// The streaming state of SHA-384 and SHA-512 (libcrux's `streaming_types::state_64`): the
+/// block state, a buffer of up to one block not yet processed, and the bytes absorbed so far.
+#[derive(Drop)]
+pub struct state_64 {
+    pub block_state: [u64; 8],
+    pub buf: [u8; 128],
+    pub total_len: u64,
+}
+
+/// libcrux's `streaming_types::error_code`.
+#[derive(Drop)]
+pub enum error_code {
+    Success,
+    InvalidAlgorithm,
+    InvalidLength,
+    MaximumLengthExceeded,
+}
+
+/// A new state for SHA-512, with nothing absorbed.
+pub fn malloc_512() -> state_64
+    ensures { specs.absorbed fips.SHA2_512 result.block_state result.buf result.total_len [] }
+{
+    let buf: [u8; 128] = [0u8; 128];
+    let mut block_state: [u64; 8] = [0u64; 8];
+    sha512_init(&mut block_state);
+    let s: state_64 = state_64 { block_state, buf, total_len: 0u64 };
+    s
+}
+
+/// A new state for SHA-384, with nothing absorbed.
+pub fn malloc_384() -> state_64
+    ensures { specs.absorbed fips.SHA2_384 result.block_state result.buf result.total_len [] }
+{
+    let buf: [u8; 128] = [0u8; 128];
+    let mut block_state: [u64; 8] = [0u64; 8];
+    sha384_init(&mut block_state);
+    let s: state_64 = state_64 { block_state, buf, total_len: 0u64 };
+    s
+}
+
+/// Back to the state of `malloc_512`.
+pub fn reset_512(state: &mut state_64)
+    ensures { specs.absorbed fips.SHA2_512 state.new.block_state state.new.buf state.new.total_len [] }
+{
+    sha512_init(&mut state.block_state);
+    let total_len: u64 = 0u64;
+    state.total_len = total_len
+}
+
+/// Back to the state of `malloc_384`.
+pub fn reset_384(state: &mut state_64)
+    ensures { specs.absorbed fips.SHA2_384 state.new.block_state state.new.buf state.new.total_len [] }
+{
+    sha384_init(&mut state.block_state);
+    let total_len: u64 = 0u64;
+    state.total_len = total_len
+}
+
+/// Feed `chunk` into the hash: fill the buffer, process the full blocks, keep the rest. It
+/// fails, and changes nothing, if the total would pass 2^64 - 1 bytes.
+fn update_384_512(state: &mut state_64, chunk: &[u8]) -> error_code
+    ensures fails { (result ≡ types.hacl-error_code.MaximumLengthExceeded) ↔ (2 ^ 64 ≤ state.old.total_len + length chunk.now) }
+    ensures succeeds { (result ≡ types.hacl-error_code.Success) ↔ (state.old.total_len + length chunk.now < 2 ^ 64) }
+    ensures kept { result ≡ types.hacl-error_code.MaximumLengthExceeded → state.new ≡ state.old }
+    ensures absorbs {
+        (a : fips.Alg) (m : List ℕ) → result ≡ types.hacl-error_code.Success →
+        specs.absorbed a state.old.block_state state.old.buf state.old.total_len m →
+        specs.absorbed a state.new.block_state state.new.buf state.new.total_len (m ++ chunk.now)
+    }
+{
+    let chunk_len: usize = chunk.len();
+    let total_len: u64 = state.total_len;
+    if chunk_len as u64 > 0xffffffffffffffffu64 - total_len {
+        error_code::MaximumLengthExceeded
+    } else {
+        let sz: usize = if total_len % 128u64 == 0u64 && total_len > 0u64 {
+            128usize
+        } else {
+            (total_len % 128u64) as usize
+        };
+        if chunk_len <= 128usize - sz {
+            let total_len1: u64 = state.total_len;
+            let sz1: usize = if total_len1 % 128u64 == 0u64 && total_len1 > 0u64 {
+                128usize
+            } else {
+                (total_len1 % 128u64) as usize
+            };
+            let buf2: (&mut [u8], &mut [u8]) = state.buf.split_at_mut(sz1);
+            buf2.1[0usize..chunk_len].copy_from_slice(&chunk[0usize..chunk_len]);
+            let total_len2: u64 = total_len1 + chunk_len as u64;
+            state.total_len = total_len2
+        } else if sz == 0usize {
+            let total_len1: u64 = state.total_len;
+            let sz1: usize = if total_len1 % 128u64 == 0u64 && total_len1 > 0u64 {
+                128usize
+            } else {
+                (total_len1 % 128u64) as usize
+            };
+            if sz1 != 0usize {
+                sha512_update_nblocks(128usize, &state.buf, &mut state.block_state)
+            };
+            let ite: usize = if chunk_len % 128usize == 0usize && chunk_len > 0usize {
+                128usize
+            } else {
+                chunk_len % 128usize
+            };
+            let n_blocks: usize = (chunk_len - ite) / 128usize;
+            let data1_len: usize = n_blocks * 128usize;
+            let data2_len: usize = chunk_len - data1_len;
+            let data1: (&[u8], &[u8]) = chunk.split_at(0usize);
+            let data2: (&[u8], &[u8]) = data1.1.split_at(data1_len);
+            sha512_update_nblocks(data1_len / 128usize * 128usize, data2.0, &mut state.block_state);
+            let dst: (&mut [u8], &mut [u8]) = state.buf.split_at_mut(0usize);
+            dst.1[0usize..data2_len].copy_from_slice(&data2.1[0usize..data2_len]);
+            state.total_len = total_len1 + chunk_len as u64
+        } else {
+            let diff: usize = 128usize - sz;
+            let chunk1: (&[u8], &[u8]) = chunk.split_at(0usize);
+            let chunk2: (&[u8], &[u8]) = chunk1.1.split_at(diff);
+            let total_len1: u64 = state.total_len;
+            let sz1: usize = if total_len1 % 128u64 == 0u64 && total_len1 > 0u64 {
+                128usize
+            } else {
+                (total_len1 % 128u64) as usize
+            };
+            let buf2: (&mut [u8], &mut [u8]) = state.buf.split_at_mut(sz1);
+            buf2.1[0usize..diff].copy_from_slice(&chunk2.0[0usize..diff]);
+            let total_len2: u64 = total_len1 + diff as u64;
+            state.total_len = total_len2;
+            let total_len10: u64 = state.total_len;
+            let sz10: usize = if total_len10 % 128u64 == 0u64 && total_len10 > 0u64 {
+                128usize
+            } else {
+                (total_len10 % 128u64) as usize
+            };
+            if sz10 != 0usize {
+                sha512_update_nblocks(128usize, &state.buf, &mut state.block_state)
+            };
+            let ite: usize = if (chunk_len - diff) % 128usize == 0usize && chunk_len - diff > 0usize {
+                128usize
+            } else {
+                (chunk_len - diff) % 128usize
+            };
+            let n_blocks: usize = (chunk_len - diff - ite) / 128usize;
+            let data1_len: usize = n_blocks * 128usize;
+            let data2_len: usize = chunk_len - diff - data1_len;
+            let data1: (&[u8], &[u8]) = chunk2.1.split_at(0usize);
+            let data2: (&[u8], &[u8]) = data1.1.split_at(data1_len);
+            sha512_update_nblocks(data1_len / 128usize * 128usize, data2.0, &mut state.block_state);
+            let dst: (&mut [u8], &mut [u8]) = state.buf.split_at_mut(0usize);
+            dst.1[0usize..data2_len].copy_from_slice(&data2.1[0usize..data2_len]);
+            state.total_len = total_len10 + (chunk_len - diff) as u64
+        };
+        error_code::Success
+    }
+}
+
+/// Feed `input` into a SHA-512 state (libcrux's `update_512`).
+pub fn update_512(state: &mut state_64, input: &[u8]) -> error_code
+    ensures fails { (result ≡ types.hacl-error_code.MaximumLengthExceeded) ↔ (2 ^ 64 ≤ state.old.total_len + length input.now) }
+    ensures succeeds { (result ≡ types.hacl-error_code.Success) ↔ (state.old.total_len + length input.now < 2 ^ 64) }
+    ensures kept { result ≡ types.hacl-error_code.MaximumLengthExceeded → state.new ≡ state.old }
+    ensures absorbs {
+        (m : List ℕ) → result ≡ types.hacl-error_code.Success →
+        specs.absorbed fips.SHA2_512 state.old.block_state state.old.buf state.old.total_len m →
+        specs.absorbed fips.SHA2_512 state.new.block_state state.new.buf state.new.total_len (m ++ input.now)
+    }
+{
+    update_384_512(state, input)
+}
+
+/// Feed `input` into a SHA-384 state (libcrux's `update_384`).
+pub fn update_384(state: &mut state_64, input: &[u8]) -> error_code
+    ensures fails { (result ≡ types.hacl-error_code.MaximumLengthExceeded) ↔ (2 ^ 64 ≤ state.old.total_len + length input.now) }
+    ensures succeeds { (result ≡ types.hacl-error_code.Success) ↔ (state.old.total_len + length input.now < 2 ^ 64) }
+    ensures kept { result ≡ types.hacl-error_code.MaximumLengthExceeded → state.new ≡ state.old }
+    ensures absorbs {
+        (m : List ℕ) → result ≡ types.hacl-error_code.Success →
+        specs.absorbed fips.SHA2_384 state.old.block_state state.old.buf state.old.total_len m →
+        specs.absorbed fips.SHA2_384 state.new.block_state state.new.buf state.new.total_len (m ++ input.now)
+    }
+{
+    update_384_512(state, input)
+}
+
+/// SHA-512 of what the state has absorbed, into the first 64 bytes of `output`. The state is
+/// unchanged, and can absorb more.
+pub fn digest_512(state: &state_64, output: &mut [u8])
+    requires { 64 ≤ length output.old }
+    ensures {
+        (m : List ℕ) → specs.absorbed fips.SHA2_512 state.now.block_state state.now.buf state.now.total_len m →
+        output.new ≡ fips.hash fips.SHA2_512 m ++ drop 64 output.old
+    }
+{
+    let block_state: &[u64; 8] = &state.block_state;
+    let buf_: &[u8; 128] = &state.buf;
+    let total_len: u64 = state.total_len;
+    let r: usize = if total_len % 128u64 == 0u64 && total_len > 0u64 {
+        128usize
+    } else {
+        (total_len % 128u64) as usize
+    };
+    let buf_1: (&[u8], &[u8]) = buf_.split_at(0usize);
+    let mut tmp_block_state: [u64; 8] = *block_state;
+    let buf_multi: (&[u8], &[u8]) = buf_1.1.split_at(0usize);
+    let ite: usize = if r % 128usize == 0usize && r > 0usize { 128usize } else { r % 128usize };
+    let buf_last: (&[u8], &[u8]) = buf_multi.1.split_at(r - ite);
+    sha512_update_nblocks(0usize, buf_last.0, &mut tmp_block_state);
+    let prev_len_last: u64 = total_len - r as u64;
+    sha512_update_last(
+        fstar::uint128::add(
+            fstar::uint128::uint64_to_uint128(prev_len_last),
+            fstar::uint128::uint64_to_uint128(r as u64),
+        ),
+        r,
+        buf_last.1,
+        &mut tmp_block_state,
+    );
+    sha512_finish(&tmp_block_state, output)
+}
+
+/// SHA-384 of what the state has absorbed, into the first 48 bytes of `output`. The state is
+/// unchanged, and can absorb more.
+pub fn digest_384(state: &state_64, output: &mut [u8])
+    requires { 48 ≤ length output.old }
+    ensures {
+        (m : List ℕ) → specs.absorbed fips.SHA2_384 state.now.block_state state.now.buf state.now.total_len m →
+        output.new ≡ fips.hash fips.SHA2_384 m ++ drop 48 output.old
+    }
+{
+    let block_state: &[u64; 8] = &state.block_state;
+    let buf_: &[u8; 128] = &state.buf;
+    let total_len: u64 = state.total_len;
+    let r: usize = if total_len % 128u64 == 0u64 && total_len > 0u64 {
+        128usize
+    } else {
+        (total_len % 128u64) as usize
+    };
+    let buf_1: (&[u8], &[u8]) = buf_.split_at(0usize);
+    let mut tmp_block_state: [u64; 8] = *block_state;
+    let buf_multi: (&[u8], &[u8]) = buf_1.1.split_at(0usize);
+    let ite: usize = if r % 128usize == 0usize && r > 0usize { 128usize } else { r % 128usize };
+    let buf_last: (&[u8], &[u8]) = buf_multi.1.split_at(r - ite);
+    sha384_update_nblocks(0usize, buf_last.0, &mut tmp_block_state);
+    let prev_len_last: u64 = total_len - r as u64;
+    sha384_update_last(
+        fstar::uint128::add(
+            fstar::uint128::uint64_to_uint128(prev_len_last),
+            fstar::uint128::uint64_to_uint128(r as u64),
+        ),
+        r,
+        buf_last.1,
+        &mut tmp_block_state,
+    );
+    sha384_finish(&tmp_block_state, output)
 }
