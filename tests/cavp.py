@@ -17,7 +17,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tools"))
-import cavp  # noqa: E402
+import nist  # noqa: E402
 from driver import answers, check, chunks, hx, pieces  # noqa: E402
 
 
@@ -28,8 +28,8 @@ def main():
     for alg in ("384", "512"):
         for kind in ("ShortMsg", "LongMsg"):
             name = f"SHA{alg}{kind}.rsp"
-            for record in cavp.rsp(name):
-                msg, md = cavp.message(record), record["MD"]
+            for record in nist.rsp(name):
+                msg, md = nist.message(record), record["MD"]
                 lines.append(f"sha {alg} {hx(msg)}")
                 wanted.append(md)
                 labels.append(f"{name} Len={record['Len']} one-shot")
@@ -39,7 +39,7 @@ def main():
     monte = []
     for alg in ("384", "512"):
         name = f"SHA{alg}Monte.rsp"
-        records = list(cavp.rsp(name))
+        records = list(nist.rsp(name))
         seed = records[0]["Seed"]
         checkpoints = [r["MD"] for r in records if "MD" in r]
         assert len(checkpoints) == 100, name
@@ -48,7 +48,7 @@ def main():
         labels.append(f"{name} (100 checkpoints)")
         monte.append(name)
     hmacs = 0
-    for record in cavp.rsp("HMAC.rsp"):
+    for record in nist.rsp("HMAC.rsp"):
         alg = {"48": "384", "64": "512"}.get(record["L"])
         if alg is None:
             continue
