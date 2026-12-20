@@ -1,0 +1,131 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Block256 ⦃this_target : ThisTarget⦄ where
+
+-- `sha256_update`: its loop runs the twin's 64 rounds with the twin's schedule, and its last
+-- step adds the state it started from.
+
+from Rattle.sha2.crate.needs use
+    hacl256-sha256_update-loop-i-init-goal, hacl256-sha256_update-loop-i0-preserved-goal,
+    hacl256-sha256_update-loop-i-preserved-goal, hacl256-sha256_update-returns-goal
+from Rattle.sha2.crate.proofs.Words use get-of
+from Rattle.sha2.crate.proofs.Bytes256 use eta, window0
+from Rattle.sha2.crate.proofs.Window256 use at-window256, ws_next256-window256
+from Rattle.sha2.specs.Code256 use round256, schedule256, window256, ws_next256
+from Rattle.fips180.specs.Sha256 use add_mod, k224_256, repeati, seq_map2, shuffle, shuffle_core_pre, words_of_bytes
+from Rattle.core.specs.Numbers.Bits use of_big_endian
+from Prim.Native.Nat use suc, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌<◌, ◌^◌
+from native.List use drop, get_or, take
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr
+from std.Path use ap, ap₂, refl, sym, ◌∙◌, ◌≡◌
+
+pub hacl256-sha256_update-loop-i-init {𝓁} : hacl256-sha256_update-loop-i-init-goal {𝓁}
+hacl256-sha256_update-loop-i-init known =
+    let b = known.args.b.now in
+    let e0 = known.load32_be-u.ensures.value ∙ ap (λ s. of_big_endian (take 4 s)) known.index.ensures.value in
+    let e1 = known.load32_be-u0.ensures.value ∙ ap (λ s. of_big_endian (take 4 s)) known.index-2.ensures.value in
+    let e2 = known.load32_be-u1.ensures.value ∙ ap (λ s. of_big_endian (take 4 s)) known.index-3.ensures.value in
+    let e3 = known.load32_be-u2.ensures.value ∙ ap (λ s. of_big_endian (take 4 s)) known.index-4.ensures.value in
+    let e4 = known.load32_be-u3.ensures.value ∙ ap (λ s. of_big_endian (take 4 s)) known.index-5.ensures.value in
+    let e5 = known.load32_be-u4.ensures.value ∙ ap (λ s. of_big_endian (take 4 s)) known.index-6.ensures.value in
+    let e6 = known.load32_be-u5.ensures.value ∙ ap (λ s. of_big_endian (take 4 s)) known.index-7.ensures.value in
+    let e7 = known.load32_be-u6.ensures.value ∙ ap (λ s. of_big_endian (take 4 s)) known.index-8.ensures.value in
+    let e8 = known.load32_be-u7.ensures.value ∙ ap (λ s. of_big_endian (take 4 s)) known.index-9.ensures.value in
+    let e9 = known.load32_be-u8.ensures.value ∙ ap (λ s. of_big_endian (take 4 s)) known.index-10.ensures.value in
+    let e10 = known.load32_be-u9.ensures.value ∙ ap (λ s. of_big_endian (take 4 s)) known.index-11.ensures.value in
+    let e11 = known.load32_be-u10.ensures.value ∙ ap (λ s. of_big_endian (take 4 s)) known.index-12.ensures.value in
+    let e12 = known.load32_be-u11.ensures.value ∙ ap (λ s. of_big_endian (take 4 s)) known.index-13.ensures.value in
+    let e13 = known.load32_be-u12.ensures.value ∙ ap (λ s. of_big_endian (take 4 s)) known.index-14.ensures.value in
+    let e14 = known.load32_be-u13.ensures.value ∙ ap (λ s. of_big_endian (take 4 s)) known.index-15.ensures.value in
+    let e15 = known.load32_be-u14.ensures.value ∙ ap (λ s. of_big_endian (take 4 s)) known.index-16.ensures.value in
+    (refl, λ lt. window0 b known.requires known.load32_be-u.result known.load32_be-u0.result known.load32_be-u1.result known.load32_be-u2.result known.load32_be-u3.result known.load32_be-u4.result known.load32_be-u5.result known.load32_be-u6.result known.load32_be-u7.result known.load32_be-u8.result known.load32_be-u9.result known.load32_be-u10.result known.load32_be-u11.result known.load32_be-u12.result known.load32_be-u13.result known.load32_be-u14.result e0 e1 e2 e3 e4 e5 e6 e7 e8 e9 e10 e11 e12 e13 e14 e15)
+
+pub hacl256-sha256_update-loop-i0-preserved {𝓁} : hacl256-sha256_update-loop-i0-preserved-goal {𝓁}
+hacl256-sha256_update-loop-i0-preserved known =
+    let b = known.args.b.now in
+    let W = schedule256 b in
+    let h0 = known.args.hash.old in
+    let i = known.loop-i.i in
+    let i0 = known.loop-i0.i0 in
+    let t = 16 * i + i0 in
+    let kv = known.element-value.value in
+    let wv = known.element-ws.value in
+    let kt : get_or k224_256 t 0 ≡ kv = get-of k224_256 t kv known.element-value.is in
+    let winv : known.loop-i.ws ≡ window256 W i = known.loop-i.invariant.1 known.loop-i-test.is in
+    let wt : get_or W t 0 ≡ wv =
+        sym (at-window256 W i i0 known.loop-i0-test.is)
+          ∙ ap (λ l. get_or l i0 0) (sym winv)
+          ∙ get-of known.loop-i.ws i0 wv known.element-ws.is in
+    let idx : suc t ≡ 16 * i + (i0 + 1) % 2 ^ 32 = omega (known.loop-i0-test.is) in
+    let step : repeati (suc t) (round256 W) h0 ≡ shuffle_core_pre (get_or k224_256 t 0) (get_or W t 0) (repeati t (round256 W) h0) = refl in
+    known.shuffle_core.ensures.value
+      ∙ ap (λ h. shuffle_core_pre kv wv h) known.loop-i0.invariant
+      ∙ ap (λ x. shuffle_core_pre x wv (repeati t (round256 W) h0)) (sym kt)
+      ∙ ap (λ x. shuffle_core_pre (get_or k224_256 t 0) x (repeati t (round256 W) h0)) (sym wt)
+      ∙ sym step
+      ∙ ap (λ n. repeati n (round256 W) h0) idx
+
+pub hacl256-sha256_update-loop-i-preserved {𝓁} : hacl256-sha256_update-loop-i-preserved-goal {𝓁}
+hacl256-sha256_update-loop-i-preserved known =
+    let b = known.args.b.now in
+    let W = schedule256 b in
+    let h0 = known.args.hash.old in
+    let i = known.loop-i.i in
+    let i16 : 16 * i + known.loop-i0.i0 ≡ 16 * ((i + 1) % 2 ^ 32) =
+        omega (known.loop-i0-test.is, known.loop-i0.is-between, known.loop-i-test.is) in
+    let hash = known.loop-i0.invariant ∙ ap (λ n. repeati n (round256 W) h0) i16 in
+    let wsp : (i + 1) % 2 ^ 32 < 4 → known.if-i-lt3.ws ≡ window256 W ((i + 1) % 2 ^ 32) = elim known.if-i-lt3.branch [
+      inl way ↦ λ lt.
+        let nx : (i + 1) % 2 ^ 32 ≡ suc i = omega (known.loop-i-test.is) in
+        way.ws-is
+          ∙ way.ws_next.ensures.value
+          ∙ ap ws_next256 (known.loop-i.invariant.1 known.loop-i-test.is)
+          ∙ ws_next256-window256 (words_of_bytes 16 (take 64 b)) i way.if-i-lt3.is
+          ∙ ap (window256 W) (sym nx)
+    | inr way ↦ λ lt. absurd (omega (way.if-i-lt3.is, known.loop-i-test.is, lt))
+    ] in
+    (hash, wsp)
+
+pub hacl256-sha256_update-returns {𝓁} : hacl256-sha256_update-returns-goal {𝓁}
+hacl256-sha256_update-returns known =
+    let b = known.args.b.now in
+    let W = schedule256 b in
+    let h0 = known.args.hash.old in
+    let H = known.loop-i.hash in
+    let i5 : 16 * known.loop-i.i ≡ 64 = omega (known.loop-i-test.is, known.loop-i.is-between) in
+    let hH : H ≡ shuffle h0 (words_of_bytes 16 (take 64 b)) = known.loop-i.invariant.0 ∙ ap (λ n. repeati n (round256 W) h0) i5 in
+    let E : seq_map2 add_mod h0 H ≡ [ add_mod (get_or h0 0 0) (get_or H 0 0), add_mod (get_or h0 1 0) (get_or H 1 0), add_mod (get_or h0 2 0) (get_or H 2 0), add_mod (get_or h0 3 0) (get_or H 3 0), add_mod (get_or h0 4 0) (get_or H 4 0), add_mod (get_or h0 5 0) (get_or H 5 0), add_mod (get_or h0 6 0) (get_or H 6 0), add_mod (get_or h0 7 0) (get_or H 7 0) ] =
+        ap₂ (seq_map2 add_mod) (eta 8 h0 known.ranges.hash-length) (eta 8 H known.ranges-loop-i.hash-length) in
+    let r0 : known.wrapping_add.result ≡ add_mod (get_or h0 0 0) (get_or H 0 0) =
+        let go = get-of h0 0 known.element-hash_old.value known.element-hash_old.is in
+        let gh = get-of H 0 known.element-h.value known.element-h.is in
+        omega (known.wrapping_add.ensures.value, go, gh) in
+    let r1 : known.wrapping_add-2.result ≡ add_mod (get_or h0 1 0) (get_or H 1 0) =
+        let go = get-of h0 1 known.element-hash_old-2.value known.element-hash_old-2.is in
+        let gh = get-of H 1 known.element-h-2.value known.element-h-2.is in
+        omega (known.wrapping_add-2.ensures.value, go, gh) in
+    let r2 : known.wrapping_add-3.result ≡ add_mod (get_or h0 2 0) (get_or H 2 0) =
+        let go = get-of h0 2 known.element-hash_old-3.value known.element-hash_old-3.is in
+        let gh = get-of H 2 known.element-h-3.value known.element-h-3.is in
+        omega (known.wrapping_add-3.ensures.value, go, gh) in
+    let r3 : known.wrapping_add-4.result ≡ add_mod (get_or h0 3 0) (get_or H 3 0) =
+        let go = get-of h0 3 known.element-hash_old-4.value known.element-hash_old-4.is in
+        let gh = get-of H 3 known.element-h-4.value known.element-h-4.is in
+        omega (known.wrapping_add-4.ensures.value, go, gh) in
+    let r4 : known.wrapping_add-5.result ≡ add_mod (get_or h0 4 0) (get_or H 4 0) =
+        let go = get-of h0 4 known.element-hash_old-5.value known.element-hash_old-5.is in
+        let gh = get-of H 4 known.element-h-5.value known.element-h-5.is in
+        omega (known.wrapping_add-5.ensures.value, go, gh) in
+    let r5 : known.wrapping_add-6.result ≡ add_mod (get_or h0 5 0) (get_or H 5 0) =
+        let go = get-of h0 5 known.element-hash_old-6.value known.element-hash_old-6.is in
+        let gh = get-of H 5 known.element-h-6.value known.element-h-6.is in
+        omega (known.wrapping_add-6.ensures.value, go, gh) in
+    let r6 : known.wrapping_add-7.result ≡ add_mod (get_or h0 6 0) (get_or H 6 0) =
+        let go = get-of h0 6 known.element-hash_old-7.value known.element-hash_old-7.is in
+        let gh = get-of H 6 known.element-h-7.value known.element-h-7.is in
+        omega (known.wrapping_add-7.ensures.value, go, gh) in
+    let r7 : known.wrapping_add-8.result ≡ add_mod (get_or h0 7 0) (get_or H 7 0) =
+        let go = get-of h0 7 known.element-hash_old-8.value known.element-hash_old-8.is in
+        let gh = get-of H 7 known.element-h-8.value known.element-h-8.is in
+        omega (known.wrapping_add-8.ensures.value, go, gh) in
+    known.end-hash ∙ rw (r0, r1, r2, r3, r4, r5, r6, r7) (sym E) ∙ ap (seq_map2 add_mod h0) hH

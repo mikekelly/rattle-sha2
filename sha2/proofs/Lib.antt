@@ -12,11 +12,17 @@ pub mod Round256
 pub mod Schedule
 pub mod Schedule256
 pub mod Window
+pub mod Window256
 pub mod Bytes
+pub mod Bytes256
 pub mod Block
+pub mod Block256
 pub mod Padding
+pub mod Padding256
 pub mod Last
+pub mod Last256
 pub mod Hash
+pub mod Hash256
 pub mod Pads
 pub mod HmacSteps
 pub mod Streaming

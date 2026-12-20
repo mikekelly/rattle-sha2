@@ -1,0 +1,106 @@
+-- SHA-256: lists of a known length, and the bytes of a 32-bit word: lemmas that cite no goal.
+
+from Prim.Native.Nat use min, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌, ◌^◌
+from native.Nat use div-div-eq-div-mul, mul_comm, pow-add
+from native.List use drop, drop-drop, drop-eq-get_or-cons, drop-take, drop_of_length-le, get_or, length, length-drop, length-take, take, take-take
+from Rattle.core.specs.Numbers.Bits use big_endian, of_big_endian
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Path use ap, ap₂, refl, sym, ◌∙◌, ◌≡◌
+from Rattle.fips180.specs.Sha256 use createi, createi_from, nat_from_bytes_be, nat_to_bytes_be, sub, uint_from_bytes_be, words_of_bytes, ws_pre
+from Rattle.fips180.specs.Lemmas.Multi256 use length-nat_to_bytes_be
+from Rattle.fips180.specs.Lemmas.Schedule256 use length-ws, ws-low
+from Rattle.sha2.specs.Code256 use schedule256, window256
+from Rattle.sha2.crate.proofs.Window256 use at-window256, length-window256
+
+-- A list of length s + n, from index s on, is its elements s to s + n - 1.
+pub eta-drop : (n s : ℕ) (l : List ℕ) → length l ≡ s + n → drop s l ≡ createi_from s n (λ k. get_or l k 0)
+eta-drop zero s l e = drop_of_length-le l (omega)
+eta-drop (suc n) s l e =
+    drop-eq-get_or-cons l s 0 (omega) ∙ ap (λ r. get_or l s 0 ∷ r) (eta-drop n (suc s) l (omega))
+
+-- A list of length n is [ l[0], …, l[n - 1] ], which `createi` writes out when n is a numeral.
+pub eta : (n : ℕ) (l : List ℕ) → length l ≡ n → l ≡ createi n (λ k. get_or l k 0)
+eta n l e = eta-drop n 0 l (omega)
+
+-- Element k of `createi n f` is f k.
+pub get_or-createi_from : (n s k : ℕ) (f : ℕ → ℕ) → k < n → get_or (createi_from s n f) k 0 ≡ f (s + k)
+get_or-createi_from zero s k f lt = absurd omega
+get_or-createi_from (suc n) s zero f lt = ap f (omega)
+get_or-createi_from (suc n) s (suc k) f lt = get_or-createi_from n (suc s) k f (omega) ∙ ap f (omega)
+
+-- Rattle's `of_big_endian` (from `u32::from_be_bytes`) is the twin's `nat_from_bytes_be`, on
+-- 4 bytes.
+pub be4 : (l : List ℕ) → length l ≡ 4 → of_big_endian l ≡ nat_from_bytes_be l
+be4 l e =
+    let L = createi 4 (λ k. get_or l k 0) in
+    let p : of_big_endian L ≡ nat_from_bytes_be L = omega in
+    ap of_big_endian (eta 4 l e) ∙ p ∙ ap nat_from_bytes_be (sym (eta 4 l e))
+
+-- Bytes 4k to 4k + 3 of the first 64.
+pub sub-take : (b : List ℕ) (k : ℕ) → k < 16 → sub (take 64 b) (k * 4) 4 ≡ take 4 (drop (k * 4) b)
+sub-take b k lt =
+    let m : min 4 (64 - k * 4) ≡ 4 = omega in
+    ap (take 4) (drop-take (k * 4) 64 b) ∙ take-take 4 (64 - k * 4) (drop (k * 4) b) ∙ ap (λ n. take n (drop (k * 4) b)) m
+
+-- Word k of the schedule, for k below 16, is the k-th big-endian word of the block.
+pub word-at : (b : List ℕ) (k : ℕ) → k < 16 → 64 ≤ length b →
+    get_or (schedule256 b) k 0 ≡ of_big_endian (take 4 (drop (k * 4) b))
+word-at b k lt lb =
+    let blk = take 64 b in
+    let f = λ (i : ℕ). uint_from_bytes_be (sub blk (i * 4) 4) in
+    let l4 : length (take 4 (drop (k * 4) b)) ≡ 4 =
+        length-take 4 (drop (k * 4) b) ∙ ap (min 4) (length-drop (k * 4) b) ∙ omega in
+    ws-low (words_of_bytes 16 blk) k lt
+      ∙ get_or-createi_from 16 0 k f lt
+      ∙ ap (λ n. uint_from_bytes_be (sub blk (n * 4) 4)) (omega)
+      ∙ ap nat_from_bytes_be (sub-take b k lt)
+      ∙ sym (be4 (take 4 (drop (k * 4) b)) l4)
+
+-- The window that `sha256_update` starts from: its 16 loads are words 0 to 15 of the schedule.
+pub window0 : (b : List ℕ) → 64 ≤ length b → (w0 w1 w2 w3 w4 w5 w6 w7 w8 w9 w10 w11 w12 w13 w14 w15 : ℕ) →
+    w0 ≡ of_big_endian (take 4 (drop 0 b)) → w1 ≡ of_big_endian (take 4 (drop 4 b)) → w2 ≡ of_big_endian (take 4 (drop 8 b)) → w3 ≡ of_big_endian (take 4 (drop 12 b)) → w4 ≡ of_big_endian (take 4 (drop 16 b)) → w5 ≡ of_big_endian (take 4 (drop 20 b)) → w6 ≡ of_big_endian (take 4 (drop 24 b)) → w7 ≡ of_big_endian (take 4 (drop 28 b)) → w8 ≡ of_big_endian (take 4 (drop 32 b)) → w9 ≡ of_big_endian (take 4 (drop 36 b)) → w10 ≡ of_big_endian (take 4 (drop 40 b)) → w11 ≡ of_big_endian (take 4 (drop 44 b)) → w12 ≡ of_big_endian (take 4 (drop 48 b)) → w13 ≡ of_big_endian (take 4 (drop 52 b)) → w14 ≡ of_big_endian (take 4 (drop 56 b)) → w15 ≡ of_big_endian (take 4 (drop 60 b)) →
+    [ w0, w1, w2, w3, w4, w5, w6, w7, w8, w9, w10, w11, w12, w13, w14, w15 ] ≡ window256 (schedule256 b) 0
+window0 b lb w0 w1 w2 w3 w4 w5 w6 w7 w8 w9 w10 w11 w12 w13 w14 w15 e0 e1 e2 e3 e4 e5 e6 e7 e8 e9 e10 e11 e12 e13 e14 e15 =
+    let W = schedule256 b in
+    let lw : length (window256 W 0) ≡ 16 = length-window256 W 0 (length-ws (words_of_bytes 16 (take 64 b))) (omega) in
+    let at : (k : ℕ) → k < 16 → get_or (window256 W 0) k 0 ≡ of_big_endian (take 4 (drop (k * 4) b)) =
+        λ k lt. at-window256 W 0 k lt ∙ ap (λ n. get_or W n 0) (omega) ∙ word-at b k lt lb in
+    let a0 : get_or (window256 W 0) 0 0 ≡ of_big_endian (take 4 (drop 0 b)) = at 0 (omega) in
+    let a1 : get_or (window256 W 0) 1 0 ≡ of_big_endian (take 4 (drop 4 b)) = at 1 (omega) in
+    let a2 : get_or (window256 W 0) 2 0 ≡ of_big_endian (take 4 (drop 8 b)) = at 2 (omega) in
+    let a3 : get_or (window256 W 0) 3 0 ≡ of_big_endian (take 4 (drop 12 b)) = at 3 (omega) in
+    let a4 : get_or (window256 W 0) 4 0 ≡ of_big_endian (take 4 (drop 16 b)) = at 4 (omega) in
+    let a5 : get_or (window256 W 0) 5 0 ≡ of_big_endian (take 4 (drop 20 b)) = at 5 (omega) in
+    let a6 : get_or (window256 W 0) 6 0 ≡ of_big_endian (take 4 (drop 24 b)) = at 6 (omega) in
+    let a7 : get_or (window256 W 0) 7 0 ≡ of_big_endian (take 4 (drop 28 b)) = at 7 (omega) in
+    let a8 : get_or (window256 W 0) 8 0 ≡ of_big_endian (take 4 (drop 32 b)) = at 8 (omega) in
+    let a9 : get_or (window256 W 0) 9 0 ≡ of_big_endian (take 4 (drop 36 b)) = at 9 (omega) in
+    let a10 : get_or (window256 W 0) 10 0 ≡ of_big_endian (take 4 (drop 40 b)) = at 10 (omega) in
+    let a11 : get_or (window256 W 0) 11 0 ≡ of_big_endian (take 4 (drop 44 b)) = at 11 (omega) in
+    let a12 : get_or (window256 W 0) 12 0 ≡ of_big_endian (take 4 (drop 48 b)) = at 12 (omega) in
+    let a13 : get_or (window256 W 0) 13 0 ≡ of_big_endian (take 4 (drop 52 b)) = at 13 (omega) in
+    let a14 : get_or (window256 W 0) 14 0 ≡ of_big_endian (take 4 (drop 56 b)) = at 14 (omega) in
+    let a15 : get_or (window256 W 0) 15 0 ≡ of_big_endian (take 4 (drop 60 b)) = at 15 (omega) in
+    let E : window256 W 0 ≡ [ get_or (window256 W 0) 0 0, get_or (window256 W 0) 1 0, get_or (window256 W 0) 2 0, get_or (window256 W 0) 3 0, get_or (window256 W 0) 4 0, get_or (window256 W 0) 5 0, get_or (window256 W 0) 6 0, get_or (window256 W 0) 7 0, get_or (window256 W 0) 8 0, get_or (window256 W 0) 9 0, get_or (window256 W 0) 10 0, get_or (window256 W 0) 11 0, get_or (window256 W 0) 12 0, get_or (window256 W 0) 13 0, get_or (window256 W 0) 14 0, get_or (window256 W 0) 15 0 ] = eta 16 (window256 W 0) lw in
+    let P : [ get_or (window256 W 0) 0 0, get_or (window256 W 0) 1 0, get_or (window256 W 0) 2 0, get_or (window256 W 0) 3 0, get_or (window256 W 0) 4 0, get_or (window256 W 0) 5 0, get_or (window256 W 0) 6 0, get_or (window256 W 0) 7 0, get_or (window256 W 0) 8 0, get_or (window256 W 0) 9 0, get_or (window256 W 0) 10 0, get_or (window256 W 0) 11 0, get_or (window256 W 0) 12 0, get_or (window256 W 0) 13 0, get_or (window256 W 0) 14 0, get_or (window256 W 0) 15 0 ] ≡ [ of_big_endian (take 4 (drop 0 b)), of_big_endian (take 4 (drop 4 b)), of_big_endian (take 4 (drop 8 b)), of_big_endian (take 4 (drop 12 b)), of_big_endian (take 4 (drop 16 b)), of_big_endian (take 4 (drop 20 b)), of_big_endian (take 4 (drop 24 b)), of_big_endian (take 4 (drop 28 b)), of_big_endian (take 4 (drop 32 b)), of_big_endian (take 4 (drop 36 b)), of_big_endian (take 4 (drop 40 b)), of_big_endian (take 4 (drop 44 b)), of_big_endian (take 4 (drop 48 b)), of_big_endian (take 4 (drop 52 b)), of_big_endian (take 4 (drop 56 b)), of_big_endian (take 4 (drop 60 b)) ] = rw (a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12, a13, a14, a15) refl in
+    rw (e0, e1, e2, e3, e4, e5, e6, e7, e8, e9, e10, e11, e12, e13, e14, e15) (sym (E ∙ P))
+
+-- Rattle's `big_endian c n` (from `to_be_bytes`) is the twin's `nat_to_bytes_be c n`: F*
+-- puts the low byte last and recurses on the rest, Rattle puts the high byte first.
+pub be-snoc : (c n : ℕ) → big_endian (suc c) n ≡ big_endian c (n / 256) ++ [ n % 256 ]
+be-snoc zero n =
+    let e : n / 2 ^ (8 * 0) % 256 ≡ n % 256 = omega in
+    ap (λ x. [ x ]) e
+be-snoc (suc c) n =
+    let p : 2 ^ (8 * suc c) ≡ 256 * 2 ^ (8 * c) =
+        ap (λ k. 2 ^ k) (omega) ∙ pow-add 2 (8 * c) 8 ∙ mul_comm (2 ^ (8 * c)) 256 in
+    let d : n / 2 ^ (8 * suc c) ≡ n / 256 / 2 ^ (8 * c) =
+        ap (λ k. n / k) p ∙ sym (div-div-eq-div-mul n 256 (2 ^ (8 * c))) in
+    ap (λ x. x % 256 ∷ big_endian (suc c) n) d ∙ ap (λ r. n / 256 / 2 ^ (8 * c) % 256 ∷ r) (be-snoc c n)
+
+pub ntb-be : (c n : ℕ) → nat_to_bytes_be c n ≡ big_endian c n
+ntb-be zero n = refl
+ntb-be (suc c) n = ap (λ l. l ++ [ n % 256 ]) (ntb-be c (n / 256)) ∙ sym (be-snoc c n)
+
+pub length-big_endian : (c n : ℕ) → length (big_endian c n) ≡ c
+length-big_endian c n = ap length (sym (ntb-be c n)) ∙ length-nat_to_bytes_be c n

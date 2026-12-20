@@ -1,0 +1,35 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Hash256 ⦃this_target : ThisTarget⦄ where
+
+-- The one-shot SHA-256: the whole blocks, then the rest with its padding, then the finish.
+
+from Rattle.sha2.crate.needs use hacl256-hash_256-returns-goal
+from Rattle.fips180.specs.Sha256 use finish_md, init, pad, update_multi
+from Rattle.fips180.specs.Lemmas.Multi256 use hash-split
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌-◌, ◌/◌
+from native.List use drop, length, length-drop, take, take_of_length-le
+from std.List use ◌++◌
+from std.Path use ap, ap₂, refl, sym, ◌∙◌, ◌≡◌
+
+pub hacl256-hash_256-returns {𝓁} : hacl256-hash_256-returns-goal {𝓁}
+hacl256-hash_256-returns known =
+    let m = known.args.input.now in
+    let n = known.len-input_len.result in
+    let r = known.rem.result in
+    let k = n - r in
+    let ln : n ≡ length m = known.len-input_len.ensures.value in
+    let kk : n / 64 * 64 ≡ k = omega (known.rem.is) in
+    let kr : n - known.rem1.result ≡ k = omega (known.rem.is, known.rem1.is) in
+    let rest : take r (known.split_at-lb.result.1.now) ≡ drop k m =
+        ap (take r) (known.split_at-lb.ensures.rest ∙ ap (λ j. drop j m) kr)
+          ∙ take_of_length-le (drop k m) {i = r} (omega (length-drop k m, ln, known.rem.is)) in
+    let o = known.args.output.old in
+    known.end-output ∙ known.sha256_finish.ensures.value
+      ∙ ap (λ s. finish_md s ++ drop 32 o) (known.sha256_update_last.ensures.value
+          ∙ ap₂ (λ s t. update_multi s (t ++ pad known.len_.result))
+              (known.sha256_update_nblocks.ensures.value
+                ∙ ap₂ (λ s t. update_multi s t) known.sha256_init.ensures.value (ap (λ j. take j m) kk))
+              rest
+          ∙ ap (λ j. update_multi (update_multi init (take k m)) (drop k m ++ pad j))
+              (known.len_.is ∙ ln))
+      ∙ ap (λ x. x ++ drop 32 o) (sym (hash-split m k (omega (ln, known.rem.is)) (omega (known.rem.is))))

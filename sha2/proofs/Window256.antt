@@ -1,0 +1,97 @@
+-- SHA-256: HACL*'s window of 16 words, updated in place by `ws_next`, holds the twin's
+-- schedule `ws_pre`: after group i of 16 rounds, `ws_next` turns words 16i to 16i + 15 into
+-- words 16i + 16 to 16i + 31. After j of its 16 steps, word k of the window is W_{16i+16+k} for
+-- k below j, and still W_{16i+k} from j on.
+
+from Prim.Native.Nat use min, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from native.List use drop, get_or, get_or-drop, get_or-set-ne, get_or-set_same, get_or-take, length, length-drop, length-set, length-take, set, take, ext_get_or
+from std.List use List
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+from Rattle.fips180.specs.Sha256 use add_mod, repeati, sigma0, sigma1, ws_pre
+from Rattle.fips180.specs.Lemmas.Schedule256 use length-ws, ws-high
+from Rattle.sha2.specs.Code256 use window256, ws_next256, ws_next_inner256
+
+-- The window after j steps of ws_next, in group i of the schedule w.
+abbrev pub Mixed : List ℕ → ℕ → ℕ → List ℕ → Type 0
+Mixed w i j x =
+    (length x ≡ 16)
+    × ((k : ℕ) → k < j → get_or x k 0 ≡ get_or w (16 * i + 16 + k) 0)
+    × ((k : ℕ) → j ≤ k → k < 16 → get_or x k 0 ≡ get_or w (16 * i + k) 0)
+
+pub length-window256 : (w : List ℕ) (i : ℕ) → length w ≡ 64 → i < 4 → length (window256 w i) ≡ 16
+length-window256 w i lw li =
+    let ld : length (drop (16 * i) w) ≡ 64 - 16 * i = length-drop (16 * i) w ∙ ap (λ n. n - 16 * i) lw in
+    length-take 16 (drop (16 * i) w) ∙ ap (λ n. min 16 n) ld ∙ omega
+
+pub at-window256 : (w : List ℕ) (i k : ℕ) → k < 16 → get_or (window256 w i) k 0 ≡ get_or w (16 * i + k) 0
+at-window256 w i k lk = get_or-take 16 (drop (16 * i) w) k 0 lk ∙ get_or-drop (16 * i) w k 0
+
+pub mixed-start : (w : List ℕ) (i : ℕ) → length w ≡ 64 → i < 4 → Mixed w i 0 (window256 w i)
+mixed-start w i lw li =
+    (length-window256 w i lw li, (λ k lt. absurd omega), (λ k le lt. at-window256 w i k lt))
+
+-- What step j reads, at (j + c) % 16, is W_{16i+j+c}.
+pub mixed-read : (w : List ℕ) (i j c : ℕ) (x : List ℕ) → Mixed w i j x → j < 16 → c < 16 →
+    get_or x ((j + c) % 16) 0 ≡ get_or w (16 * i + j + c) 0
+mixed-read w i j c x m lj lc =
+    let cases : (j + c < 16) ⊎ (16 ≤ j + c) = omega in
+    elim cases [
+      inl lo ↦
+        let p : (j + c) % 16 ≡ j + c = omega in
+        ap (λ n. get_or x n 0) p ∙ m.2 (j + c) (omega) lo ∙ ap (λ n. get_or w n 0) (omega)
+    | inr hi ↦
+        let p : (j + c) % 16 ≡ j + c - 16 = omega in
+        ap (λ n. get_or x n 0) p ∙ m.1 (j + c - 16) (omega) ∙ ap (λ n. get_or w n 0) (omega)
+    ]
+
+pub mixed-step : (block : List ℕ) (i j : ℕ) (x : List ℕ) → i < 3 → j < 16 →
+    Mixed (ws_pre block) i j x → Mixed (ws_pre block) i (suc j) (ws_next_inner256 j x)
+mixed-step block i j x li lj m =
+    let w = ws_pre block in
+    let t = 16 * i + 16 + j in
+    let r14 = mixed-read w i j 14 x m lj (omega) in
+    let r9 = mixed-read w i j 9 x m lj (omega) in
+    let r1 = mixed-read w i j 1 x m lj (omega) in
+    let r0 : get_or x j 0 ≡ get_or w (16 * i + j) 0 = m.2 j (omega) lj in
+    let i2 : 16 * i + j + 14 ≡ t - 2 = omega in
+    let i7 : 16 * i + j + 9 ≡ t - 7 = omega in
+    let i15 : 16 * i + j + 1 ≡ t - 15 = omega in
+    let i16 : 16 * i + j ≡ t - 16 = omega in
+    let v : add_mod (add_mod (add_mod (sigma1 (get_or x ((j + 14) % 16) 0)) (get_or x ((j + 9) % 16) 0))
+              (sigma0 (get_or x ((j + 1) % 16) 0))) (get_or x j 0)
+            ≡ get_or w t 0 =
+        rw (r14, r9, r1, r0, i2, i7, i15, i16) (sym (ws-high block t (omega) (omega))) in
+    let y = ws_next_inner256 j x in
+    let ly : length y ≡ 16 = length-set x j _ ∙ m.0 in
+    let below : (k : ℕ) → k < suc j → get_or y k 0 ≡ get_or w (16 * i + 16 + k) 0 =
+        λ k lk.
+          let cases : (k < j) ⊎ (k ≡ j) = omega in
+          elim cases [
+            inl l ↦ get_or-set-ne x j k _ 0 (λ e. absurd omega) ∙ m.1 k l
+          | inr e ↦
+              ap (λ n. get_or y n 0) e ∙ get_or-set_same x j _ 0 (omega (m.0)) ∙ v
+                ∙ ap (λ n. get_or w (16 * i + 16 + n) 0) (sym e)
+          ] in
+    let above : (k : ℕ) → suc j ≤ k → k < 16 → get_or y k 0 ≡ get_or w (16 * i + k) 0 =
+        λ k le lt. get_or-set-ne x j k _ 0 (λ e. absurd omega) ∙ m.2 k (omega) lt in
+    (ly, below, above)
+
+pub mixed-steps : (block : List ℕ) (i j : ℕ) → i < 3 → j ≤ 16 →
+    Mixed (ws_pre block) i j (repeati j ws_next_inner256 (window256 (ws_pre block) i))
+mixed-steps block i zero li lj = mixed-start (ws_pre block) i (length-ws block) (omega)
+mixed-steps block i (suc j) li lj =
+    mixed-step block i j (repeati j ws_next_inner256 (window256 (ws_pre block) i)) li (omega)
+      (mixed-steps block i j li (omega))
+
+-- `ws_next` moves the window on by 16 words.
+pub ws_next256-window256 : (block : List ℕ) (i : ℕ) → i < 3 →
+    ws_next256 (window256 (ws_pre block) i) ≡ window256 (ws_pre block) (suc i)
+ws_next256-window256 block i li =
+    let w = ws_pre block in
+    let m = mixed-steps block i 16 li (omega) in
+    let lw = length-window256 w (suc i) (length-ws block) (omega) in
+    ext_get_or 0 _ _ (m.0 ∙ sym lw)
+      (λ k lk.
+        m.1 k (omega (m.0)) ∙ ap (λ n. get_or w n 0) (omega)
+          ∙ sym (at-window256 w (suc i) k (omega (m.0))))

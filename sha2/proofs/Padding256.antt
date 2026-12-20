@@ -1,0 +1,60 @@
+-- The buffer `last` of `sha256_update_last`: after its three writes, its first `fin` bytes are
+-- the message's last `len` bytes, the byte 0x80, zeros, and the 8 bytes of the length.
+
+from Prim.Native.Nat use min, suc, zero, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from native.List use
+    drop, drop-append, drop-replicate, length, length-append, length-replicate, length-take_of_le,
+    replicate, set, set-eq-take-append-cons-drop, take, take-append, take-append_of_le,
+    take-replicate, take-take, take_of_length-le, drop_of_length-le
+from std.List use List, [], append_assoc, ◌++◌, ◌∷◌
+from std.Path use ap, ap₂, refl, sym, ◌∙◌, ◌≡◌
+
+pub last-content : (b T : List ℕ) (len fin : ℕ) → len ≤ length b → length T ≡ 8 → len + 9 ≤ fin → fin ≤ 128 →
+    take fin
+      ((take (fin - 8) (take fin (set ((take 0 (take len (replicate 128 0)) ++ drop 0 (take len b)) ++ drop len (replicate 128 0)) len 128))
+          ++ drop 0 (take 8 T))
+        ++ drop fin (set ((take 0 (take len (replicate 128 0)) ++ drop 0 (take len b)) ++ drop len (replicate 128 0)) len 128))
+    ≡ take len b ++ ([ 128 ] ++ replicate (fin - 9 - len) 0 ++ T)
+last-content b T len fin lb lT lf fb =
+    let S = take len b in
+    let lS : length S ≡ len = length-take_of_le len b lb in
+    let R = replicate (128 - len) 0 in
+    let lR : length R ≡ 128 - len = length-replicate (128 - len) 0 in
+    let L1 = (take 0 (take len (replicate 128 0)) ++ drop 0 (take len b)) ++ drop len (replicate 128 0) in
+    let e1 : L1 ≡ S ++ R = ap (λ r. S ++ r) (drop-replicate len 128 0) in
+    let lL1 : length (S ++ R) ≡ 128 = length-append S R ∙ omega (lS, lR, lf, fb) in
+    let L2 = set L1 len 128 in
+    let tS : take len (S ++ R) ≡ S = take-append_of_le len S R (omega lS) ∙ take_of_length-le S {i = len} (omega lS) in
+    let n1 : suc len - length S ≡ 1 = omega lS in
+    let n2 : 128 - len - 1 ≡ 127 - len = omega in
+    let dS : drop (suc len) (S ++ R) ≡ replicate (127 - len) 0 =
+        drop-append (suc len) S R
+          ∙ ap₂ (λ x y. x ++ y) (drop_of_length-le S {i = suc len} (omega lS))
+              (ap (λ k. drop k R) n1 ∙ drop-replicate 1 (128 - len) 0 ∙ ap (λ k. replicate k 0) n2) in
+    let e2 : L2 ≡ S ++ (128 ∷ replicate (127 - len) 0) =
+        ap (λ l. set l len 128) e1
+          ∙ set-eq-take-append-cons-drop (S ++ R) len 128 (omega lL1)
+          ∙ ap₂ (λ x y. x ++ (128 ∷ y)) tS dS in
+    let z = fin - 9 - len in
+    let P = S ++ (128 ∷ replicate z 0) in
+    let lP : length P ≡ fin - 8 =
+        let q : length S + suc (length (replicate z 0)) ≡ fin - 8 = omega (lS, length-replicate {A = ℕ} z 0, lf) in
+        length-append S (128 ∷ replicate z 0) ∙ q in
+    let m1 : min (fin - 8) fin ≡ fin - 8 = omega lf in
+    let m2 : fin - 8 - length S ≡ suc z = omega (lS, lf) in
+    let m3 : min z (127 - len) ≡ z = omega (lf, fb) in
+    let tP : take (fin - 8) (take fin L2) ≡ P =
+        take-take (fin - 8) fin L2
+          ∙ ap (λ k. take k L2) m1
+          ∙ ap (take (fin - 8)) e2
+          ∙ take-append (fin - 8) S (128 ∷ replicate (127 - len) 0)
+          ∙ ap₂ (λ x y. x ++ y) (take_of_length-le S {i = fin - 8} (omega (lS, lf)))
+              (ap (λ k. take k (128 ∷ replicate (127 - len) 0)) m2
+                ∙ ap (λ r. 128 ∷ r) (take-replicate z (127 - len) 0 ∙ ap (λ k. replicate k 0) m3)) in
+    let tT : drop 0 (take 8 T) ≡ T = take_of_length-le T {i = 8} (omega lT) in
+    let lPT : length (P ++ T) ≡ fin = length-append P T ∙ omega (lP, lT, lf) in
+    ap (λ x. take fin ((x ++ drop 0 (take 8 T)) ++ drop fin L2)) tP
+      ∙ ap (λ x. take fin ((P ++ x) ++ drop fin L2)) tT
+      ∙ take-append_of_le fin (P ++ T) (drop fin L2) (omega lPT)
+      ∙ take_of_length-le (P ++ T) {i = fin} (omega lPT)
+      ∙ append_assoc S (128 ∷ replicate z 0) T
