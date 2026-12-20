@@ -1,5 +1,8 @@
 -- Functions on the code's own arrangement of the computation, which the contracts of its
--- internal steps cite. Each is proved, in proofs/, to agree with the twin.
+-- internal steps cite, and `absorbed`, what a streaming state holds. `ws_next_inner` and
+-- `ws_next` restate HACL*'s code/sha2-mb/Hacl.Spec.SHA2.fst at commit f557259007db (copyright
+-- the HACL* authors, Apache License 2.0, see NOTICE); proofs/Window.antt proves that they move
+-- the twin's schedule on by 16 words.
 
 from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌
 from native.Bool use eqb, ltb

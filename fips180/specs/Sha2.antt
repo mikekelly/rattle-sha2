@@ -5,9 +5,9 @@
 -- Spec.SHA2.Constants.fst (the compression function and its constants), Spec.Hash.MD.fst
 -- (the padding), Spec.Hash.Definitions.fst (sizes and the conversions between words and
 -- bytes) and Spec.Agile.Hash.fst (init, update_multi, finish and hash), with the library
--- functions that they call (third_party/hacl-star/; copyright the HACL* authors, Apache
--- License 2.0, see NOTICE). These are the specifications that HACL*'s proofs of its SHA-2 code
--- target. Each definition was read against FIPS 180-4 (August 2015); section numbers are
+-- functions that they call (third_party/hacl-star/, and HACL*'s lib/ at the same commit, which
+-- docs/SPEC-REVIEW.md cites; copyright the HACL* authors, Apache License 2.0, see NOTICE).
+-- These are the specifications that HACL*'s proofs of its SHA-2 code target. Each definition was read against FIPS 180-4 (August 2015); section numbers are
 -- FIPS 180-4's. docs/SPEC-REVIEW.md lists every place where it departs from the F* text, and
 -- why.
 --

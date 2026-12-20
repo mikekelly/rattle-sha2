@@ -2,16 +2,21 @@
 
 Fetched on 20 December 2026, pinned to these commits. SHA-256 of each file follows.
 
-- `third_party/libcrux/`: Cryspen libcrux, https://github.com/cryspen/libcrux, commit ba253df469d8: `crates/algorithms/sha2/src/hacl.rs` (as `sha2-hacl.rs`) and `crates/algorithms/hmac/src/hacl/hmac.rs` (as `hmac-hacl.rs`), Rust generated from HACL*'s verified SHA-2 and HMAC, and `LICENSE`. Apache License 2.0.
+- `third_party/libcrux/`: Cryspen libcrux, https://github.com/cryspen/libcrux, commit ba253df469d8: `crates/algorithms/sha2/src/hacl.rs` (as `sha2-hacl.rs`) and `crates/algorithms/hmac/src/hacl/hmac.rs` (as `hmac-hacl.rs`), Rust generated from HACL*'s verified SHA-2 and HMAC, and `LICENSE`; and, fetched later the same day from the same commit, the helpers they call from `crates/utils/hacl-rs/src/`: `fstar/uint128.rs`, `lowstar/endianness.rs` (as `fstar-uint128.rs` and `lowstar-endianness.rs`, the same files as rattle-x25519's) and `streaming_types.rs`. Apache License 2.0.
 - `third_party/hacl-star/`: HACL*, https://github.com/hacl-star/hacl-star, commit f557259007db, `specs/Spec.SHA2.fst(i)`, `Spec.SHA2.Constants.fst`, `Spec.Hash.Definitions.fst`, `Spec.Hash.MD.fst` and `Spec.Agile.HMAC.fst(i)`, the F* specifications that HACL*'s proofs target, and `LICENSE`. Apache License 2.0.
 - `testdata/cavp/`: NIST CAVP, https://csrc.nist.gov/CSRC/media/Projects/Cryptographic-Algorithm-Validation-Program/documents/shs/shabytetestvectors.zip and .../mac/hmactestvectors.zip (SHAVS byte-oriented vectors, and HMAC). From the National Institute of Standards and Technology.
 - `testdata/acvp/`: NIST ACVP-Server, https://github.com/usnistgov/ACVP-Server, commit c719d09ba78c, `gen-val/json-files/` SHA2-384-1.0, SHA2-512-1.0, HMAC-SHA2-384-1.0, HMAC-SHA2-512-1.0. From the National Institute of Standards and Technology; its notice is in `third_party/acvp/NOTICE.txt`.
 - `testdata/wycheproof/`: C2SP Wycheproof, https://github.com/C2SP/wycheproof, commit cb2308fa39a7, `testvectors_v1/hmac_sha384_test.json`, `hmac_sha512_test.json`, and its `LICENSE`. Apache License 2.0.
+- RFC 4231, https://www.rfc-editor.org/rfc/rfc4231.txt: its test cases 1 to 7 (§4.2 to §4.8) are typed into `tests/rfc4231.py`, which cites each section, and from there into `fips180/lemmas/Kats.antt`. The RFC itself is not in this repository; the hash below is of the text that was read.
+- Read and cited, not copied (docs/SPEC-REVIEW.md): from HACL* at commit f557259007db, `specs/Spec.Agile.Hash.fst(i)` (`init`, `update`, `update_multi`, `finish_md`, `hash'`), `lib/Lib.UpdateMulti.fst` (`mk_update_multi`), `lib/Lib.IntTypes.fst(i)` (`rotate_right`, `shift_left`, `shift_right`, `lognot`, `add_mod`), `lib/Lib.ByteSequence.fst(i)` (`nat_from_intseq_be_`, `nat_to_intseq_be_`, `uint_to_bytes_be`, `uint_from_bytes_be`, `uints_to_bytes_be`, `uints_from_bytes_be`), `lib/Lib.Sequence.fst(i)` (`sub`, `createi`), `lib/Lib.LoopCombinators.fst(i)` (`repeati`, `repeat_right`, `unfold_repeati`), and `code/sha2-mb/Hacl.Spec.SHA2.fst` (`ws_next_inner`, `ws_next`, which `sha2/specs/Code.antt` restates); from KaRaMeL, https://github.com/FStarLang/karamel, commit b661e7f4e34c, `krmllib/Spec.Loops.fst` (`seq_map`, `seq_map2`); and FIPS 180-4 (August 2015, https://nvlpubs.nist.gov/nistpubs/FIPS/NIST.FIPS.180-4.pdf), FIPS 198-1 (July 2008, https://nvlpubs.nist.gov/nistpubs/FIPS/NIST.FIPS.198-1.pdf) and RFC 2104 (https://www.rfc-editor.org/rfc/rfc2104.txt), against which the twin was read.
 
 ```
 c517c468fc7f8d83319dd8b3743923f6891e0dfbaf7c57a874758c8f39b98564  third_party/libcrux/LICENSE
 f8a467defcece72b9000f5d32eb47ac483c88e8af9924540c39257006bfb985b  third_party/libcrux/hmac-hacl.rs
 432534692e3ecd195e75f7e3cff8aa26cf267f9b9712ea73fbca52d1e9c30dda  third_party/libcrux/sha2-hacl.rs
+6cef457d53914cd119cb6ccbf8c8e6ee7f641700e7ec49800053c85a0e0acc21  third_party/libcrux/fstar-uint128.rs
+d2ab072e51ea3f73c0860c62eaa520b4a53216325c4c70ef5bf7625e747b4ad5  third_party/libcrux/lowstar-endianness.rs
+49a59e4d5ee00921ff918e934ebc246fd30c631e65b43b8acdc6a2053801bf9a  third_party/libcrux/streaming_types.rs
 c5accbbd8546e94c34aed24afe689a617627d18eed5a6c48277e48db57c23851  third_party/hacl-star/LICENSE
 40476093820e149064664e7d6885f965c9acaccdc2034d9b827ef2fc7102583e  third_party/hacl-star/Spec.Agile.HMAC.fst
 8e5fa1ddbd7f375323852d0da6f1848dbab57f0bfadbeeeed052526db647022f  third_party/hacl-star/Spec.Agile.HMAC.fsti
@@ -37,4 +42,21 @@ b22d80da99444af78feecaaae49493ee6189f1e6675e49db8764fb77bf16e847  testdata/acvp/
 58d1e17ffe5109a7ae296caafcadfdbe6a7d176f0bc4ab01e12a689b0499d8bd  testdata/wycheproof/LICENSE
 28b9776e979dd755d852ca471043ea6cedce8b15f7a28abdf6ea9efd982b43c0  testdata/wycheproof/hmac_sha384_test.json
 b6c90477bdb4a6fc8ee3d1f7b2c0b69a8dfffab34718abaa6cabd71cc2ba1207  testdata/wycheproof/hmac_sha512_test.json
+72178527ce93500e730bc8eb182b857e583096d652b64ece0879c52ba1df973b  rfc4231.txt (RFC 4231, as read; not in this repository)
+64d5245a9101929025336e470e3737f118704001249d503c85a86e19fe9fbb01  rfc2104.txt (RFC 2104, as read; not in this repository)
+0455b406d89648d20cbde375561e19c245b9815e894164c2670772e3d54deb82  NIST.FIPS.180-4.pdf (as read; not in this repository)
+67661ba1407b391c799ff407471de18f36697af51d78a777e817c067ac30da23  NIST.FIPS.198-1.pdf (as read; not in this repository)
+99eb4fe34753c30c6255afb95c1ed4c00a113f7b4b22a32ce2594729d03e4200  specs/Spec.Agile.Hash.fst (HACL*, read; not in this repository)
+a0a80f096e64b20654b7d2b05c74f621cf2124e4c45b552cbb955c3cabc7df72  specs/Spec.Agile.Hash.fsti (HACL*, read; not in this repository)
+02ccd1c25919420278c6606e53105efce3b23fbca531df1b0fa00eca301adbc2  lib/Lib.UpdateMulti.fst (HACL*, read; not in this repository)
+ad564e5992fef4566d1674569b26221965e6b81e935fca1a994953632529aefa  lib/Lib.IntTypes.fst (HACL*, read; not in this repository)
+389792e9226efeec10da39ac3d8d69e2ec7899d915eaf52a2d32f97975c5d442  lib/Lib.IntTypes.fsti (HACL*, read; not in this repository)
+4903fc02029ee1aae1f4098242cce8cb0356229ba82665a03134ce6ff7e32b34  lib/Lib.ByteSequence.fst (HACL*, read; not in this repository)
+9363b750751d5695c284d5b626ca3048fe13237d879bbeba771cdb4e676a3e0d  lib/Lib.ByteSequence.fsti (HACL*, read; not in this repository)
+a36e1f9ceb56e791a9895071e056e0dfdc2a59a4dd12726feeddffa4de7e7708  lib/Lib.Sequence.fst (HACL*, read; not in this repository)
+50174205ad8b557d85d0ef7a2b537080e9980a28149cef6147dcefe30f98d98f  lib/Lib.Sequence.fsti (HACL*, read; not in this repository)
+80b1c3f2d3b0ef4ad6ef9495b7eaeedb8953f5082b48cf26d30e140a3c01940d  lib/Lib.LoopCombinators.fst (HACL*, read; not in this repository)
+bfa7542f66eb4609835e4fa7c57a83e1b87240e8d90d0b93b8645e1a9f393e84  lib/Lib.LoopCombinators.fsti (HACL*, read; not in this repository)
+b24df8b05935c03ecce626724a153dd8741c6976e78b9cb52cc4a4f19b1622c4  code/sha2-mb/Hacl.Spec.SHA2.fst (HACL*, read; not in this repository)
+adba5ca5d5c54e1b9c0f1a10c4e98f58667d2021141c85d10fe2738501b8bb60  krmllib/Spec.Loops.fst (KaRaMeL, read; not in this repository)
 ```
