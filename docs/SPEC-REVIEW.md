@@ -97,8 +97,8 @@ Evidence beyond the reading:
    `op384_512`, `k0 a` is `k384_512`, `size_k_w a` is 80, `word_n a` is 64, and the word
    operators are `U64`'s. So `shuffle_core_pre`, `shuffle`, `update` and the schedule take no
    `a`, and the twin's `Alg` has only those two algorithms. `a` remains where the two differ:
-   `h0` (and `init`), `hash_word_length` (and `finish_md`, `hash`, `wrap`, `hmac`). SHA-224 and
-   SHA-256 are not in the twin.
+   `h0` (and `init`), `hash_word_length` (and `finish_md`, `hash`, `wrap`, `hmac`). SHA-256 has
+   a twin of its own, `fips180/specs/Sha256.antt` (below); SHA-224 is not in either.
 2. **`pad0_length` in ℕ.** F* computes `(block_length a - (len + len_length a + 1)) %
    block_length a` in ℤ, where `%` gives a result in [0, 128). ℕ's subtraction stops at 0, so
    the twin computes `(128 - (len + 17) % 128) % 128`, the same residue. It is the k of §5.1.2,
@@ -135,3 +135,57 @@ Evidence beyond the reading:
    of snoc steps, and proves that element i is `f i`; the twin's `createi` is `[f 0, …,
    f (len − 1)]` by recursion. `sub` is `take n (drop start s)`, which is `Seq.slice s start
    (start + n)`.
+
+## SHA-256 (`fips180/specs/Sha256.antt`)
+
+The 32-bit twin transliterates the same F* files at the same commit for `a = SHA2_256`, with
+the same names and shapes as `Sha2.antt`, so that the two read side by side; it is a module of
+its own (`Rattle.fips180.specs.Sha256`), and `sha2::sha256` cites its `sha256`. Each line was
+read against FIPS 180-4 (August 2015) and against the F* text, as above. Where a row of the
+64-bit table carries over with only the word size changed (bitwise ∧, ⊕, ∨; SHR; the loops;
+`seq_map2`; `createi`, `sub`; the byte conversions; departures 2 to 6 and 9 above), it is not
+repeated: it holds with 2^32 for 2^64, 4-byte words for 8-byte ones, 64-byte blocks for
+128-byte ones, and an 8-byte length for a 16-byte one.
+
+| FIPS 180-4 | F*, for SHA2_256 | Twin (`Sha256.antt`) | Checked |
+|---|---|---|---|
+| §1, Figure 1: messages of fewer than 2^64 bits; blocks of 512 bits, 32-bit words | `max_input_length SHA2_256 = Some (pow2 61 - 1)` (bytes), `block_length` 64, `word_length` 4, `len_length` 8 (`Spec.Hash.Definitions`) | `max_input_length = 2 ^ 61 - 1`, `block_length = 64`, `len_length = 8` | Yes: 2^61 − 1 bytes is the largest whole-byte length below 2^64 bits, and `Spec.Hash.MD.max_input_size_len` proves `(2^61 − 1) · 8 + 8 = 2^64`. The contract of `sha256` requires this bound. |
+| §3.2 item 2, x + y modulo 2^32 | `( +. )` on `U32` | `add_mod a b = (a + b) % 2 ^ 32` | Yes |
+| §2.2.2, ¬x on a 32-bit word | `lognot` on `U32` | `lognot a = 2 ^ 32 - 1 - a` | Yes, for a < 2^32 (departure 6, at 32 bits). |
+| x << n | `shift_left`: `(v a * pow2 (v s)) @%. U32` | `shift_left a s = a * 2 ^ s % 2 ^ 32` | Yes |
+| §3.2 item 4, ROTR^n(x) = (x >> n) ∨ (x << w − n), w = 32 | `rotate_right a b = logor (shift_right a b) (shift_left a (32 - b))` | the same | Yes, for 0 < n < 32. |
+| (4.2) Ch, (4.3) Maj | `_Ch`, `_Maj`, as for SHA-512 | `Ch`, `Maj` | Yes |
+| (4.4) Σ0^{256} = ROTR^2 ⊕ ROTR^13 ⊕ ROTR^22 | `_Sigma0`, `op224_256` c0, c1, c2 = 2, 13, 22 | `Sigma0`, with `op224_256` | Yes, ⊕ to the right as above. |
+| (4.5) Σ1^{256} = ROTR^6 ⊕ ROTR^11 ⊕ ROTR^25 | `_Sigma1`, c3, c4, c5 = 6, 11, 25 | `Sigma1` | Yes |
+| (4.6) σ0^{256} = ROTR^7 ⊕ ROTR^18 ⊕ SHR^3 | `_sigma0`, e0, e1, e2 = 7, 18, 3 | `sigma0` | Yes |
+| (4.7) σ1^{256} = ROTR^17 ⊕ ROTR^19 ⊕ SHR^10 | `_sigma1`, e3, e4, e5 = 17, 19, 10 | `sigma1` | Yes |
+| §4.2.2, K_0 to K_63 | `k224_256` (`Spec.SHA2.Constants`) | `k224_256`, in hex | The 64 words were copied from `Spec.SHA2.Constants.fst` and checked against FIPS 180-4's table and against libcrux's `k224_256`; the code's constant is the twin's, by computation, in the proof of `sha256_update` (`sha2/proofs/Block256.antt`). |
+| §5.3.3, H^(0) of SHA-256 | `h256` | `h256` | Checked against FIPS's eight words; the code's `h256` is the twin's by computation (`sha256_init`'s goal, closed by the default tactic). |
+| §6.2.2 step 1, W_t for t = 0 to 63 | `ws_pre_ a block = repeati 64 (ws_pre_inner a block) (Seq.create 64 0)` (`size_k_w SHA2_256 = 64`) | `ws_pre`, the same | `fips180/lemmas/Schedule256.antt` proves word t is M_t for t < 16 and σ1(W_{t−2}) + W_{t−7} + σ0(W_{t−15}) + W_{t−16} for 16 ≤ t < 64 (`ws-low`, `ws-high`). |
+| §6.2.2 steps 2 to 4 | `shuffle_core_pre`, `shuffle_pre` (64 rounds), `update_pre` | `shuffle_core_pre`, `shuffle`, `update` | Yes, as for SHA-512, with 64 rounds. |
+| §5.2.1, M_t is the t-th 32-bit word of the 512-bit block | `words_of_bytes SHA2_256 #16 = uints_from_bytes_be #U32 #SEC #16`: `createi 16 (λ i. uint_from_bytes_be (sub block (i * 4) 4))` | `words_of_bytes 16 block`, the same | Yes; the code's `load32_be` (`u32::from_be_bytes`) is the twin's on 4 bytes (`sha2/proofs/Bytes256.antt`, `be4`). |
+| §5.1.1, the padding: a 1 bit, k zero bits with ℓ + 1 + k ≡ 448 mod 512, and ℓ as a 64-bit block | `pad a total_len`: 0x80, `pad0_length a total_len` zeros, `uint_to_bytes_be (nat_to_len a (total_len * 8))`, where `nat_to_len SHA2_256` makes a `uint64` | `pad`, the same, with `uint64_to_bytes_be` (8 bytes, most significant first) | Yes; `pad0_length` is `(64 - (len + 9) % 64) % 64` (departure 2, at 64 bytes). |
+| §6.2.1, H^(0); §6.2.2 for each block; the digest H^(N), all eight words | `hash' SHA2_256 input ()`, `finish_md` with `hash_word_length SHA2_256 = 8`, `bytes_of_words` = `uints_to_bytes_be #U32` | `hash`, `finish_md`, `bytes_of_words` | Yes. SHA-256 keeps all 256 bits. |
+
+Where the 32-bit twin departs from the F* text, beyond departures 2 to 6 and 9 at the smaller
+sizes:
+
+10. **One algorithm, so no `a` at all.** Every F* function takes `a : sha2_alg`; for SHA2_256
+    each choice is fixed (`op224_256`, `k224_256`, 64 rounds, `h256`, 8 digest words), so no
+    function of `Sha256.antt` takes `a`, and it has no `Alg`. SHA-224 (`h224`, 7 digest words)
+    is not covered.
+11. **`max_input_length` stated, not imposed.** As in departure 8, the twin's `hash` is total;
+    F*'s requires `less_than_max_input_length`. Unlike SHA-512's, this bound can bite: a slice
+    can be longer than 2^61 − 1 bytes, and then the length in bits does not fit in the 64-bit
+    field, so the code's `totlen << 3` would wrap. The contract of `sha2::sha256` therefore
+    requires `length data.now ≤ 2 ^ 61 - 1`, and the code's `sha256_update_last` requires
+    `totlen ≤ max_input_length`, which is what makes its left shift exact.
+
+Evidence beyond the reading, for the 32-bit twin: nine KATs by `refl`
+(`fips180/lemmas/Kats256.antt`): SHAVS SHA256ShortMsg at 0, 1, 55, 56, 63 and 64 bytes (55 is
+the last length whose padding fits in one block, 56 the first that needs two; SHAVS's short
+messages stop at 64 bytes), SHA256LongMsg's first record (163 bytes, three blocks), and FIPS
+180-4's two examples, "abc" and the 448-bit two-block message, whose digests were typed from
+NIST's example document (SOURCES.md) and agree with it. A planted bug in the twin, K_63
+changed in its last digit, failed `bazel build //fips180` through the KATs
+([docs/PROOFS.md](PROOFS.md), M10).

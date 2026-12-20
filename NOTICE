@@ -8,16 +8,17 @@ HACL* (via Cryspen libcrux)
   https://github.com/hacl-star/hacl-star, commit f557259007db
   https://github.com/cryspen/libcrux, commit ba253df469d8
   Apache License 2.0: third_party/libcrux/LICENSE, third_party/hacl-star/LICENSE
-  - sha2/src/hacl.rt and sha2/src/hmac.rt are ported from libcrux's
+  - sha2/src/hacl.rt, sha2/src/hacl256.rt and sha2/src/hmac.rt are ported from libcrux's
     crates/algorithms/sha2/src/hacl.rs and crates/algorithms/hmac/src/hacl/hmac.rs, Rust
     generated from HACL*'s verified SHA-2 and HMAC, and sha2/src/fstar.rt and
     sha2/src/lowstar.rt from the helpers they call (crates/utils/hacl-rs/src/fstar/uint128.rs
     and lowstar/endianness.rs). All are modified for Rattle: docs/PORTING.md lists the changes.
-  - fips180/specs/Sha2.antt and fips180/specs/Hmac.antt, the twin, transliterate HACL*'s
+  - fips180/specs/Sha2.antt, fips180/specs/Sha256.antt and fips180/specs/Hmac.antt, the
+    twin, transliterate HACL*'s
     specs/Spec.SHA2.fst, Spec.SHA2.Constants.fst, Spec.Hash.MD.fst, Spec.Hash.Definitions.fst,
     Spec.Agile.Hash.fst and Spec.Agile.HMAC.fst, with the library functions that they call.
-    sha2/specs/Code.antt restates ws_next_inner and ws_next from HACL*'s
-    code/sha2-mb/Hacl.Spec.SHA2.fst.
+    sha2/specs/Code.antt and sha2/specs/Code256.antt restate ws_next_inner and ws_next from
+    HACL*'s code/sha2-mb/Hacl.Spec.SHA2.fst.
 
 Rattle
   https://github.com/anthropics/rattle, commit 3237c1496bb7566637d2bacf51c67d8c984d4e56
@@ -38,3 +39,6 @@ Test vectors (SOURCES.md gives URLs, commits and hashes)
     and HMAC-SHA-512", December 2005), §4.2 to §4.8, quoted as test data. They are the RFC's
     (Copyright (C) The Internet Society (2005), subject to the rights, licenses and
     restrictions of BCP 78, as the RFC states), not under this repository's MIT License.
+  - tools/antt_kats.py and fips180/lemmas/Kats256.antt: the SHA-256 digests of "abc" and of
+    the 56-byte message "abcdbcde…nopq", from NIST's SHA-256 examples (Examples with
+    Intermediate Values), quoted as test data.

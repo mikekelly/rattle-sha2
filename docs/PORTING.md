@@ -10,10 +10,14 @@ side by side. Here is what changed, and why.
 
 ## Not ported
 
-- SHA-224 and SHA-256: their constants, compression function, padding, finishes, one-shot
-  hashes and streaming functions, and `compute_sha2_256` (HMAC-SHA-256). Only the 64-bit half
-  of libcrux's file is ported: SHA-384 and SHA-512, which share the compression function.
-  SHA-512/224 and SHA-512/256 are not in libcrux's file, and not here.
+- SHA-224: `h224`, `sha224_init`, `sha224_update_nblocks`, `sha224_update_last`,
+  `sha224_finish`, `hash_224` and its streaming functions.
+- Streaming SHA-256: `malloc_256`, `copy_256`, `reset_256`, `update_224_256`, `update_256`,
+  `digest_256` (and the type `state_32`). Only the one-shot SHA-256 is ported (`sha256_init`,
+  `sha256_update`, `sha256_update_nblocks`, `sha256_update_last`, `sha256_finish`,
+  `hash_256`, below).
+- HMAC-SHA-256: `compute_sha2_256` (and HMAC-SHA-224).
+- SHA-512/224 and SHA-512/256 are not in libcrux's file, and not here.
 - `copy_512` (a copy of a streaming state) and the type aliases `state_t_384`, `state_t_512`.
 
 ## Changed for Rattle
@@ -56,10 +60,34 @@ side by side. Here is what changed, and why.
 | No contracts | `requires` and `ensures` on every function, and loop invariants in `sha2/proofs/Invariants.antt` | The proofs need them; the README says what they claim. |
 | HACL*'s names (`hash_384`, `compute_sha2_384`, `malloc_384`, `update_384`, `digest_384`, `reset_384`) as the interface | Private; the crate's root exports `sha384`, `sha512`, `hmac_sha384`, `hmac_sha512` and the types `Sha384` and `Sha512` | These have no preconditions and take fixed-size outputs. `Sha384` and `Sha512` keep SHA-384's and SHA-512's states apart, which HACL*'s shared `state_64` does not, and turn `error_code` into a `bool`. |
 
-Unchanged: every expression of the round and of the message schedule and its order, the
+Unchanged, for SHA-384, SHA-512 and SHA-256 alike: every expression of the round and of the message schedule and its order, the
 constants, the padding's three writes into `last` and the choice of one or two blocks, the
 streaming state's three branches and their arithmetic on lengths, `digest`'s use of a copy of
 the state, and HMAC's key block, pads and the order of its calls.
+
+## SHA-256 (`sha2/src/hacl256.rt`)
+
+The one-shot SHA-256 is ported from the 32-bit half of the same file (`sha2-hacl.rs` lines
+25 to 34 and 58 to 123 for the constants, 208 to 376 for the functions, 842 to 856 for
+`hash_256`), in a module of its own, `hacl256`, private like `hacl`. It changes what the
+64-bit port changes, in the same way: states as `[u32; 8]` arrays; the 64 rounds as
+`for i in 0u32..4u32` and `for i0 in 0u32..16u32` loops over `shuffle_core` and `ws_next`
+(`#[inline(always)]`), with libcrux's expressions inside, and `ws_next` while `i < 3u32`;
+`ws` built as one array of the 16 loads; `hash_old` as one copy; the last step's eight sums and
+the round's eight stores as one array each; `wrapping_shl` and `wrapping_shr` by constants
+below 32 as `<<` and `>>`; lengths as `usize`, from the slices; `wrapping_div`, `wrapping_rem`,
+`wrapping_mul`, `wrapping_sub` and `wrapping_add` on lengths and indices as checked
+operations, proved not to wrap; `sha256_init` as `*hash = h256`; the finish's eight stores as a
+`for` loop of `store32_be`; and the `.zeroize()` calls dropped. Beyond those:
+
+| libcrux | Rattle port | Why |
+|---|---|---|
+| `sha256_update_last(totlen: u64, …)`, `let total_len_bits: u64 = totlen.wrapping_shl(3u32)` | `totlen << 3u32`, with `requires most { totlen ≤ fips256.max_input_length }` | `<<` on a `u64` drops the bits that leave the word, as `wrapping_shl(3)` does. The precondition, 2^61 − 1 bytes, is F*'s `max_input_length SHA2_256`; under it the shift is exact (8 · totlen < 2^64), and the proof needs it to show that the 8 bytes written are the length in bits. |
+| `hash_256(output, input, input_len: u32)` | `hash_256(output: &mut [u8], input: &[u8])`, `requires room { 32 ≤ length output.old }`, `requires most { length input.now ≤ fips256.max_input_length }` | The length is the slice's. HACL*'s one-shot takes fewer than 2^32 bytes; here a slice may be longer, up to FIPS 180-4's bound, which a slice can exceed (Rattle's slices only have 2 · length < 2^64), so the bound is a `requires`, carried to the public `sha256`. |
+| `lowstar::endianness::load32_be`, `store32_be` (`u32::from_be_bytes(bytes[0..4].try_into().unwrap())`, `bytes[0..4].copy_from_slice(&u32::to_be_bytes(x))`) | Added to `sha2/src/lowstar.rt`, as `load64_be` and `store64_be` are: an array literal of the four bytes, and four stores | The same bytes; no `unwrap` to prove. |
+| `store64_be(&mut totlen_buf, total_len_bits)` with `totlen_buf: [u8; 8]` | Kept: the existing `store64_be(bytes: &mut [u8], x)` | The array coerces to a slice of 8, so its `requires { 8 ≤ length bytes.old }` holds. |
+| `sha256_update_last`'s `last: [u8; 128]`, split by `split_at(0)` and `split_at(64)`, and the chain of `let` copies of the halves | Kept | |
+| The public interface | `pub fn sha256(data: &[u8], out: &mut [u8; 32])` in `lib.rt`, `requires { length data.now ≤ 2 ^ 61 - 1 }`, `ensures { out.new ≡ fips256.sha256 data.now }` | A fixed-size output; the bound is FIPS 180-4's (§1: fewer than 2^64 bits), which the 64-bit length field encodes. |
 
 ## How the proofs follow the code
 
@@ -74,3 +102,11 @@ the state, and HMAC's key block, pads and the order of its calls.
   processed all of m but the buffered bytes, and the buffer begins with them. Each of
   `update_384_512`'s branches keeps it, for m followed by the chunk
   (`sha2/proofs/Streaming.antt`).
+- SHA-256 (`sha2/proofs/*256.antt`) follows the same plan at 32 bits: `Round256` and
+  `Schedule256` (the round, and one step of `ws_next`), `Window256` (the window holds words
+  16i to 16i + 15 of the twin's 64-word schedule before group i, for i < 4), `Block256` (64
+  rounds and the final sum; the code's `k224_256` is the twin's by computation), `Padding256`
+  and `Last256` (the 128-byte buffer `last`: the last bytes, 0x80, zeros and the 8-byte length,
+  in one block or two), `Hash256` (whole blocks, then the rest with its padding, then the
+  finish), with the loop invariants in `Invariants.antt`. `sha256_init`'s goal and
+  `sha256_finish`'s loop are closed by the default tactic.
