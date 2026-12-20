@@ -1,11 +1,16 @@
 -- Lists of a known length, and the bytes of a word: lemmas that cite no goal.
 
-from Prim.Native.Nat use min, suc, zero, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌^◌
-from native.List use drop, drop-drop, drop-eq-get_or-cons, drop-take, drop_of_length-le, get_or, length, length-drop, length-take, take, take-take
-from Rattle.core.specs.Numbers.Bits use of_big_endian
-from std.List use List, [], ◌∷◌
-from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
-from Rattle.fips180.specs.Sha2 use createi, createi_from, nat_from_bytes_be, sub, uint_from_bytes_be, words_of_bytes, ws_pre
+from Prim.Native.Nat use min, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌, ◌^◌
+from native.Nat use div-div-eq-div-mul, mul_comm, pow-add
+from native.List use drop, drop-drop, drop-eq-get_or-cons, drop-take, drop_of_length-le, get_elem?, get_or, length, length-drop, length-take, length-take_of_le, take, take-append, take-append_of_le, take-take, take_of_length-le
+from Rattle.core.specs.Lemmas.Unsafe.Elements use take_next
+from RattleGenerated.Prelude use Some
+from Rattle.core.specs.Numbers.Bits use big_endian, of_big_endian
+from std.List use List, [], append-nil, ◌++◌, ◌∷◌
+from std.Path use ap, ap₂, refl, sym, ◌∙◌, ◌≡◌
+from Rattle.fips180.specs.Sha2 use bytes_of_words, createi, createi_from, nat_from_bytes_be, nat_to_bytes_be, sub, uint64_to_bytes_be, uint_from_bytes_be, words_of_bytes, ws_pre
+from Rattle.fips180.specs.Lemmas.Multi use length-nat_to_bytes_be
+from Rattle.fips180.specs.Lemmas.Bytes use bytes_of_words-append
 from Rattle.fips180.specs.Lemmas.Schedule use length-ws, ws-low
 from Rattle.sha2.specs.Code use schedule, window
 from Rattle.sha2.crate.proofs.Window use at-window, length-window
@@ -82,3 +87,52 @@ window0 b lb w0 w1 w2 w3 w4 w5 w6 w7 w8 w9 w10 w11 w12 w13 w14 w15 e0 e1 e2 e3 e
     let E : window W 0 ≡ [ get_or (window W 0) 0 0, get_or (window W 0) 1 0, get_or (window W 0) 2 0, get_or (window W 0) 3 0, get_or (window W 0) 4 0, get_or (window W 0) 5 0, get_or (window W 0) 6 0, get_or (window W 0) 7 0, get_or (window W 0) 8 0, get_or (window W 0) 9 0, get_or (window W 0) 10 0, get_or (window W 0) 11 0, get_or (window W 0) 12 0, get_or (window W 0) 13 0, get_or (window W 0) 14 0, get_or (window W 0) 15 0 ] = eta 16 (window W 0) lw in
     let P : [ get_or (window W 0) 0 0, get_or (window W 0) 1 0, get_or (window W 0) 2 0, get_or (window W 0) 3 0, get_or (window W 0) 4 0, get_or (window W 0) 5 0, get_or (window W 0) 6 0, get_or (window W 0) 7 0, get_or (window W 0) 8 0, get_or (window W 0) 9 0, get_or (window W 0) 10 0, get_or (window W 0) 11 0, get_or (window W 0) 12 0, get_or (window W 0) 13 0, get_or (window W 0) 14 0, get_or (window W 0) 15 0 ] ≡ [ of_big_endian (take 8 (drop 0 b)), of_big_endian (take 8 (drop 8 b)), of_big_endian (take 8 (drop 16 b)), of_big_endian (take 8 (drop 24 b)), of_big_endian (take 8 (drop 32 b)), of_big_endian (take 8 (drop 40 b)), of_big_endian (take 8 (drop 48 b)), of_big_endian (take 8 (drop 56 b)), of_big_endian (take 8 (drop 64 b)), of_big_endian (take 8 (drop 72 b)), of_big_endian (take 8 (drop 80 b)), of_big_endian (take 8 (drop 88 b)), of_big_endian (take 8 (drop 96 b)), of_big_endian (take 8 (drop 104 b)), of_big_endian (take 8 (drop 112 b)), of_big_endian (take 8 (drop 120 b)) ] = rw (a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12, a13, a14, a15) refl in
     rw (e0, e1, e2, e3, e4, e5, e6, e7, e8, e9, e10, e11, e12, e13, e14, e15) (sym (E ∙ P))
+
+-- Rattle's `big_endian c n` (from `to_be_bytes`) is the twin's `nat_to_bytes_be c n`: F*
+-- puts the low byte last and recurses on the rest, Rattle puts the high byte first.
+pub be-snoc : (c n : ℕ) → big_endian (suc c) n ≡ big_endian c (n / 256) ++ [ n % 256 ]
+be-snoc zero n =
+    let e : n / 2 ^ (8 * 0) % 256 ≡ n % 256 = omega in
+    ap (λ x. [ x ]) e
+be-snoc (suc c) n =
+    let p : 2 ^ (8 * suc c) ≡ 256 * 2 ^ (8 * c) =
+        ap (λ k. 2 ^ k) (omega) ∙ pow-add 2 (8 * c) 8 ∙ mul_comm (2 ^ (8 * c)) 256 in
+    let d : n / 2 ^ (8 * suc c) ≡ n / 256 / 2 ^ (8 * c) =
+        ap (λ k. n / k) p ∙ sym (div-div-eq-div-mul n 256 (2 ^ (8 * c))) in
+    ap (λ x. x % 256 ∷ big_endian (suc c) n) d ∙ ap (λ r. n / 256 / 2 ^ (8 * c) % 256 ∷ r) (be-snoc c n)
+
+pub ntb-be : (c n : ℕ) → nat_to_bytes_be c n ≡ big_endian c n
+ntb-be zero n = refl
+ntb-be (suc c) n = ap (λ l. l ++ [ n % 256 ]) (ntb-be c (n / 256)) ∙ sym (be-snoc c n)
+
+pub length-big_endian : (c n : ℕ) → length (big_endian c n) ≡ c
+length-big_endian c n = ap length (sym (ntb-be c n)) ∙ length-nat_to_bytes_be c n
+
+-- One step of the finishes' loop: word i of the state goes to bytes 8i to 8i + 7.
+pub store-step : (hb st nb pold pnew : List ℕ) (i w : ℕ) → length hb ≡ 64 → i < 8 →
+    get_elem? st i ≡ Some w →
+    take (8 * i) hb ≡ bytes_of_words (take i st) →
+    pold ≡ drop (i * 8) hb → nb ≡ take (i * 8) hb ++ pnew → pnew ≡ big_endian 8 w ++ drop 8 pold →
+    take (8 * ((i + 1) % 2 ^ 32)) nb ≡ bytes_of_words (take ((i + 1) % 2 ^ 32) st)
+store-step hb st nb pold pnew i w lh li ge inv eo en ep =
+    let A = take (i * 8) hb in
+    let B = big_endian 8 w in
+    let C = drop 8 pold in
+    let lA : length A ≡ i * 8 = length-take_of_le (i * 8) hb (omega (lh, li)) in
+    let lB : length B ≡ 8 = length-big_endian 8 w in
+    let nx : 8 * ((i + 1) % 2 ^ 32) ≡ i * 8 + 8 = omega li in
+    let ix : (i + 1) % 2 ^ 32 ≡ i + 1 = omega li in
+    let e8 : i * 8 + 8 - length A ≡ 8 = omega lA in
+    let t1 : take (i * 8 + 8) (A ++ (B ++ C)) ≡ A ++ B =
+        take-append (i * 8 + 8) A (B ++ C)
+          ∙ ap₂ (λ x y. x ++ y) (take_of_length-le A {i = i * 8 + 8} (omega lA))
+              (ap (λ k. take k (B ++ C)) e8 ∙ take-append_of_le 8 B C (omega lB) ∙ take_of_length-le B {i = 8} (omega lB)) in
+    let a : A ≡ bytes_of_words (take i st) = ap (λ k. take k hb) (omega) ∙ inv in
+    let b : B ≡ bytes_of_words [ w ] = sym (ntb-be 8 w) ∙ sym (append-nil (uint64_to_bytes_be w)) in
+    ap (λ k. take k nb) nx
+      ∙ ap (take (i * 8 + 8)) (en ∙ ap (λ p. A ++ p) ep)
+      ∙ t1
+      ∙ ap₂ (λ x y. x ++ y) a b
+      ∙ sym (bytes_of_words-append (take i st) [ w ])
+      ∙ ap bytes_of_words (sym (take_next st i ge))
+      ∙ ap (λ k. bytes_of_words (take k st)) (sym ix)

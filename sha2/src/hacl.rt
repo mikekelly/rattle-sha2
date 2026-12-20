@@ -223,3 +223,113 @@ fn sha512_update(b: &[u8], hash: &mut [u64; 8])
         h[7usize].wrapping_add(hash_old[7usize]),
     ]
 }
+
+/// The blocks among the first `len` bytes of `b`, one after another.
+pub fn sha512_update_nblocks(len: usize, b: &[u8], st: &mut [u64; 8])
+    requires { len ≤ length b.now }
+    ensures { st.new ≡ fips.update_multi st.old (take (len / 128 * 128) b.now) }
+{
+    let blocks: usize = len / 128usize;
+    for i in 0usize..blocks {
+        let b0: &[u8] = b;
+        let mb: (&[u8], &[u8]) = b0.split_at(i * 128usize);
+        sha512_update(mb.1, st)
+    }
+}
+
+/// The last `len` bytes of a message of `totlen` bytes, and §5.1.2's padding: one block, or
+/// two if the padding does not fit in one.
+pub fn sha512_update_last(totlen: fstar::uint128::uint128, len: usize, b: &[u8], hash: &mut [u64; 8])
+    requires short { len ≤ 128 }
+    requires within { len ≤ length b.now }
+    requires whole { (len ≤ totlen) × ((totlen - len) % 128 ≡ 0) }
+    requires most { totlen ≤ fips.max_input_length }
+    ensures { hash.new ≡ fips.update_multi hash.old (take len b.now ++ fips.pad totlen) }
+{
+    let blocks: usize = if len + 16usize + 1usize <= 128usize { 1usize } else { 2usize };
+    let fin: usize = blocks * 128usize;
+    let mut last: [u8; 256] = [0u8; 256];
+    let mut totlen_buf: [u8; 16] = [0u8; 16];
+    let total_len_bits: fstar::uint128::uint128 = fstar::uint128::shift_left(totlen, 3u32);
+    lowstar::endianness::store128_be(&mut totlen_buf, total_len_bits);
+    let b0: &[u8] = b;
+    last[0usize..len].copy_from_slice(&b0[0usize..len]);
+    last[len] = 0x80u8;
+    last[fin - 16usize..fin].copy_from_slice(&totlen_buf[0usize..16usize]);
+    let last0: (&[u8], &[u8]) = last.split_at(0usize);
+    let last1: (&[u8], &[u8]) = last0.1.split_at(128usize);
+    let l0: &[u8] = last1.0;
+    let l1: &[u8] = last1.1;
+    let lb0: &[u8] = l0;
+    let lb1: &[u8] = l1;
+    let last00: &[u8] = lb0;
+    let last10: &[u8] = lb1;
+    sha512_update(last00, hash);
+    if blocks > 1usize {
+        sha512_update(last10, hash)
+    }
+}
+
+/// The state's words as big-endian bytes, all 64 of them.
+pub fn sha512_finish(st: &[u64; 8], h: &mut [u8; 64])
+    ensures { h.new ≡ fips.finish_md fips.SHA2_512 st.now }
+{
+    let mut hbuf: [u8; 64] = [0u8; 64];
+    for i in 0u32..8u32 {
+        lowstar::endianness::store64_be(&mut hbuf[(i * 8u32) as usize..], st[i as usize])
+    }
+    h[0usize..64usize].copy_from_slice(&hbuf[0usize..64usize])
+}
+
+pub fn sha384_init(hash: &mut [u64; 8])
+    ensures { hash.new ≡ fips.init fips.SHA2_384 }
+{
+    *hash = h384
+}
+
+/// The state's first six words as big-endian bytes: the 48 bytes of a SHA-384 digest.
+pub fn sha384_finish(st: &[u64; 8], h: &mut [u8; 48])
+    ensures { h.new ≡ fips.finish_md fips.SHA2_384 st.now }
+{
+    let mut hbuf: [u8; 64] = [0u8; 64];
+    for i in 0u32..8u32 {
+        lowstar::endianness::store64_be(&mut hbuf[(i * 8u32) as usize..], st[i as usize])
+    }
+    h[0usize..48usize].copy_from_slice(&hbuf[0usize..48usize])
+}
+
+/// SHA-512 of `input`, into `output`.
+pub fn hash_512(output: &mut [u8; 64], input: &[u8])
+    ensures { output.new ≡ fips.hash fips.SHA2_512 input.now }
+{
+    let ib: &[u8] = input;
+    let input_len: usize = input.len();
+    let mut st: [u64; 8] = [0u64; 8];
+    sha512_init(&mut st);
+    let rem: usize = input_len % 128usize;
+    let len_: fstar::uint128::uint128 = fstar::uint128::uint64_to_uint128(input_len as u64);
+    sha512_update_nblocks(input_len, ib, &mut st);
+    let rem1: usize = input_len % 128usize;
+    let b0: &[u8] = ib;
+    let lb: (&[u8], &[u8]) = b0.split_at(input_len - rem1);
+    sha512_update_last(len_, rem, lb.1, &mut st);
+    sha512_finish(&st, output)
+}
+
+/// SHA-384 of `input`, into `output`.
+pub fn hash_384(output: &mut [u8; 48], input: &[u8])
+    ensures { output.new ≡ fips.hash fips.SHA2_384 input.now }
+{
+    let ib: &[u8] = input;
+    let input_len: usize = input.len();
+    let mut st: [u64; 8] = [0u64; 8];
+    sha384_init(&mut st);
+    let rem: usize = input_len % 128usize;
+    let len_: fstar::uint128::uint128 = fstar::uint128::uint64_to_uint128(input_len as u64);
+    sha512_update_nblocks(input_len, ib, &mut st);
+    let rem1: usize = input_len % 128usize;
+    let b0: &[u8] = ib;
+    let lb: (&[u8], &[u8]) = b0.split_at(input_len - rem1);
+    sha512_update_last(len_, rem, lb.1, &mut st);
+    sha384_finish(&st, output)
+}

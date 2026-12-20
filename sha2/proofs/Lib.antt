@@ -11,5 +11,8 @@ pub mod Schedule
 pub mod Window
 pub mod Bytes
 pub mod Block
+pub mod Padding
+pub mod Last
+pub mod Hash
 
 pub ruleset default_tactic = (with_elements, bit_laws, elements)

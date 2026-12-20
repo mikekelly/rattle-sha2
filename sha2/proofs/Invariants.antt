@@ -1,9 +1,12 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
-from Rattle.sha2.crate.given use hacl-sha512_update-given, hacl-ws_next-given
+from Rattle.sha2.crate.given use
+    hacl-sha384_finish-given, hacl-sha512_finish-given, hacl-sha512_update-given, hacl-sha512_update_nblocks-given,
+    hacl-ws_next-given
 from Rattle.sha2.specs.Code use round, schedule, window, ws_next_inner
-from Rattle.fips180.specs.Sha2 use repeati
+from Rattle.fips180.specs.Sha2 use bytes_of_words, repeati, update_multi
+from native.List use take
 from RattleGenerated.Prelude use ◌*◌, ◌+◌, ◌<◌, ◌≡◌
 
 -- The window after i0 steps of ws_next.
@@ -19,4 +22,21 @@ hacl-sha512_update = record {
   loop-i = λ now. (now.hash.old ≡ repeati (16 * now.i) (round (schedule now.b.now)) now.args.hash.old)
     × (now.i < 5 → now.ws ≡ window (schedule now.b.now) now.i);
   loop-i0 = λ now. now.hash.old ≡ repeati (16 * now.i + now.i0) (round (schedule now.b.now)) now.args.hash.old;
+}
+
+-- The blocks so far.
+abbrev pub hacl-sha512_update_nblocks {𝓁} : hacl-sha512_update_nblocks-given {𝓁, _}
+hacl-sha512_update_nblocks = record {
+  loop-i = λ now. now.st.old ≡ update_multi now.args.st.old (take (128 * now.i) now.b.now);
+}
+
+-- The words stored so far, as bytes.
+abbrev pub hacl-sha512_finish {𝓁} : hacl-sha512_finish-given {𝓁, _}
+hacl-sha512_finish = record {
+  loop-i = λ now. take (8 * now.i) now.hbuf ≡ bytes_of_words (take now.i now.st.now);
+}
+
+abbrev pub hacl-sha384_finish {𝓁} : hacl-sha384_finish-given {𝓁, _}
+hacl-sha384_finish = record {
+  loop-i = λ now. take (8 * now.i) now.hbuf ≡ bytes_of_words (take now.i now.st.now);
 }

@@ -1,0 +1,136 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Last ⦃this_target : ThisTarget⦄ where
+
+-- `sha512_update_nblocks`, `sha512_update_last` and the finishes: the twin's `update_multi`,
+-- its padding, and `finish_md`.
+
+from Rattle.sha2.crate.needs use
+    hacl-sha384_finish-loop-i-preserved-goal, hacl-sha512_finish-loop-i-preserved-goal,
+    hacl-sha512_update_last-returns-goal, hacl-sha512_update_nblocks-loop-i-preserved-goal
+from Rattle.sha2.crate.proofs.Bytes use ntb-be, store-step
+from Rattle.sha2.crate.proofs.Padding use last-content
+from Rattle.fips180.specs.Sha2 use nat_to_bytes_be, pad, pad0_length
+from Rattle.fips180.specs.Lemmas.Multi use pad0-one, pad0-two, update_multi-two
+from Rattle.core.specs.Numbers.Bits use big_endian
+from native.List use drop-take, length-take, replicate, set, take-take
+from Prim.Native.Nat use min, ◌-◌, ◌<◌
+from std.List use [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from Rattle.fips180.specs.Sha2 use update, update_multi
+from Rattle.fips180.specs.Lemmas.Multi use update_multi-append, update_multi-one
+from RattleLanguage.Target use address_space
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌^◌, ◌≤◌
+from native.List use drop, length, length-drop, length-take, length-take_of_le, take, take-add
+from std.List use ◌++◌
+from std.Path use ap, ap₂, refl, sym, ◌∙◌, ◌≡◌
+
+pub hacl-sha512_update_nblocks-loop-i-preserved {𝓁} : hacl-sha512_update_nblocks-loop-i-preserved-goal {𝓁}
+hacl-sha512_update_nblocks-loop-i-preserved known =
+    let b = known.args.b.now in
+    let st0 = known.args.st.old in
+    let i = known.loop-i.i in
+    let lb : 128 * i + 128 ≤ length b = omega (known.requires, known.blocks.is, known.loop-i-test.is) in
+    let blk = take 128 (drop (i * 128) b) in
+    let lblk : length blk ≡ 128 = length-take_of_le 128 (drop (i * 128) b) (omega (length-drop (i * 128) b, lb)) in
+    let front = take (i * 128) b in
+    let lfront : length front % 128 ≡ 0 = omega (length-take_of_le (i * 128) b (omega lb)) in
+    let nx : (i + 1) % address_space known.target ≡ i + 1 =
+        rw known.wide_words.address_space (omega (known.loop-i-test.is, known.blocks.is, known.ranges.len)) in
+    let comm : 128 * i ≡ i * 128 = omega in
+    let tk : take (128 * ((i + 1) % address_space known.target)) b ≡ front ++ blk =
+        ap (λ n. take n b) (omega nx) ∙ take-add (i * 128) 128 b in
+    known.sha512_update.ensures.value
+      ∙ ap (λ s. update known.loop-i.st (take 128 s)) known.split_at-mb.ensures.rest
+      ∙ ap (λ s. update s blk) (known.loop-i.invariant ∙ ap (λ n. update_multi st0 (take n b)) comm)
+      ∙ sym (update_multi-one (update_multi st0 front) blk lblk)
+      ∙ sym (update_multi-append st0 front blk lfront)
+      ∙ ap (update_multi st0) (sym tk)
+
+pub hacl-sha512_finish-loop-i-preserved {𝓁} : hacl-sha512_finish-loop-i-preserved-goal {𝓁}
+hacl-sha512_finish-loop-i-preserved known =
+    store-step known.loop-i.hbuf known.args.st.now known.borrow-index.new known.index.result.old known.index.result.new
+      known.loop-i.i known.element-st.value known.ranges-loop-i.hbuf-length known.loop-i-test.is known.element-st.is
+      known.loop-i.invariant known.index.ensures.value.0 known.index.ensures.value.1
+      (known.end-value ∙ known.store64_be.ensures.value)
+
+pub hacl-sha384_finish-loop-i-preserved {𝓁} : hacl-sha384_finish-loop-i-preserved-goal {𝓁}
+hacl-sha384_finish-loop-i-preserved known =
+    store-step known.loop-i.hbuf known.args.st.now known.borrow-index.new known.index.result.old known.index.result.new
+      known.loop-i.i known.element-st.value known.ranges-loop-i.hbuf-length known.loop-i-test.is known.element-st.is
+      known.loop-i.invariant known.index.ensures.value.0 known.index.ensures.value.1
+      (known.end-value ∙ known.store64_be.ensures.value)
+
+pub hacl-sha512_update_last-returns {𝓁} : hacl-sha512_update_last-returns-goal {𝓁}
+hacl-sha512_update_last-returns known =
+    let b = known.args.b.now in
+    let h = known.args.hash.old in
+    let len = known.args.len in
+    let totlen = known.args.totlen in
+    let fin = known.fin.result in
+    let blocks = known.if-len-le128.blocks in
+    let Z = replicate 256 0 in
+    let T = known.borrow-store128_be.new in
+    let L1 = known.borrow-index.new in
+    let L3 = known.borrow-index-2.new in
+    let eL1 : L1 ≡ (take 0 (take len Z) ++ drop 0 (take len b)) ++ drop len Z =
+        known.index.ensures.value.1
+          ∙ ap (λ p. (take 0 (take len Z) ++ p) ++ drop len Z)
+              (known.copy_from_slice.ensures.value ∙ known.index-2.ensures.value) in
+    let eL3 : L3 ≡ (take (fin - 16) (take fin (set L1 len 128)) ++ drop 0 (take 16 T)) ++ drop fin (set L1 len 128) =
+        known.index-3.ensures.value.1
+          ∙ ap (λ p. (take (fin - 16) (take fin (set L1 len 128)) ++ p) ++ drop fin (set L1 len 128))
+              (known.copy_from_slice-2.ensures.value ∙ known.index-4.ensures.value) in
+    let fb : ((blocks ≡ 1) × (len + 17 ≤ 128)) ⊎ ((blocks ≡ 2) × (128 < len + 17)) =
+        elim known.if-len-le128.branch [
+          inl way ↦ inl (way.blocks-is, omega (way.if-len-le128.is))
+        | inr way ↦ inr (way.blocks-is, omega (way.if-len-le128.is))
+        ] in
+    let lfin : (len + 17 ≤ fin) × (fin ≤ 256) =
+        elim fb [ inl c ↦ omega (c.0, c.1, known.fin.is) | inr c ↦ omega (c.0, known.requires.short, known.fin.is) ] in
+    let zp : fin - 17 - len ≡ pad0_length totlen =
+        elim fb [
+          inl c ↦ omega (c.0, known.fin.is, pad0-one totlen len c.1 known.requires.whole.0 known.requires.whole.1)
+        | inr c ↦ omega (c.0, known.fin.is, pad0-two totlen len c.1 known.requires.short known.requires.whole.0 known.requires.whole.1)
+        ] in
+    let t8 : totlen * 2 ^ 3 % 2 ^ 128 ≡ totlen * 8 = omega (known.requires.most) in
+    let eT : T ≡ nat_to_bytes_be 16 (totlen * 8) =
+        known.store128_be.ensures.value
+          ∙ ap (big_endian 16) (known.shift_left-total_len_bits.ensures.value ∙ t8)
+          ∙ sym (ntb-be 16 (totlen * 8)) in
+    let X : take fin L3 ≡ take len b ++ pad totlen =
+        ap (take fin) (eL3 ∙ ap (λ l. (take (fin - 16) (take fin (set l len 128)) ++ drop 0 (take 16 T)) ++ drop fin (set l len 128)) eL1)
+          ∙ last-content b T len fin known.requires.within known.ranges-returned-totlen_buf.totlen_buf-length lfin.0 lfin.1
+          ∙ ap₂ (λ k t. take len b ++ ([ 128 ] ++ replicate k 0 ++ t)) zp eT in
+    let lL3 : length L3 ≡ 256 = known.ranges-returned-last-2.last-length in
+    let tt : take 128 (take 128 L3) ≡ take 128 L3 =
+        let m : min 128 128 ≡ 128 = omega in take-take 128 128 L3 ∙ ap (λ k. take k L3) m in
+    let H1 : known.borrow-sha512_update.new ≡ update h (take 128 L3) =
+        known.sha512_update.ensures.value
+          ∙ ap (λ l. update h (take 128 l)) (known.split_at-last1.ensures.front ∙ ap (take 128) known.split_at-last0.ensures.rest)
+          ∙ ap (update h) tt in
+    elim known.if-blocks-gt1.branch [
+      inl way ↦
+        let f256 : fin ≡ 256 = elim fb [ inl c ↦ absurd (omega (c.0, way.if-blocks-gt1.is)) | inr c ↦ omega (c.0, known.fin.is) ] in
+        let lX : length (take 256 L3) ≡ 256 =
+            let m : min 256 (length L3) ≡ 256 = omega lL3 in length-take 256 L3 ∙ m in
+        let tX : take 128 (take 256 L3) ≡ take 128 L3 =
+            let m : min 128 256 ≡ 128 = omega in take-take 128 256 L3 ∙ ap (λ k. take k L3) m in
+        let dX : take 128 (drop 128 (take 256 L3)) ≡ take 128 (drop 128 L3) =
+            let m : min 128 (256 - 128) ≡ 128 = omega in
+            ap (take 128) (drop-take 128 256 L3) ∙ take-take 128 (256 - 128) (drop 128 L3) ∙ ap (λ k. take k (drop 128 L3)) m in
+        way.sha512_update-then-blocks-gt1.ensures.value
+          ∙ ap (λ l. update known.borrow-sha512_update.new (take 128 l)) (known.split_at-last1.ensures.rest ∙ ap (drop 128) known.split_at-last0.ensures.rest)
+          ∙ ap (λ g. update g (take 128 (drop 128 L3))) H1
+          ∙ ap₂ (λ x y. update (update h x) y) (sym tX) (sym dX)
+          ∙ sym (update_multi-two h (take 256 L3) lX)
+          ∙ ap (λ k. update_multi h (take k L3)) (sym f256)
+          ∙ ap (update_multi h) X
+    | inr way ↦
+        let f128 : fin ≡ 128 = elim fb [ inl c ↦ omega (c.0, known.fin.is) | inr c ↦ absurd (omega (c.0, way.if-blocks-gt1.is)) ] in
+        let lX : length (take 128 L3) ≡ 128 =
+            let m : min 128 (length L3) ≡ 128 = omega lL3 in length-take 128 L3 ∙ m in
+        way.end-hash ∙ H1
+          ∙ sym (update_multi-one h (take 128 L3) lX)
+          ∙ ap (λ k. update_multi h (take k L3)) (sym f128)
+          ∙ ap (update_multi h) X
+    ]

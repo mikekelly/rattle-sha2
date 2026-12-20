@@ -1,0 +1,80 @@
+-- Facts about the twin's `update_multi` and `pad`: blocks can be processed in any grouping
+-- (HACL*'s `update_multi_associative`), and the padding ends the message on a block boundary
+-- with one or two blocks to go.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌
+from native.List use drop, drop-append_of_le, length, length-take_of_le, take-append-drop, length-append, length-drop, length-eq-zero_iff, length-replicate, replicate, take, take-append_of_le, take_of_length-le
+from std.List use List, [], append_assoc, ◌++◌, ◌∷◌
+from std.Path use ap, ap₂, refl, sym, ◌∙◌, ◌≡◌
+from Rattle.fips180.specs.Sha2 use Alg, finish_md, hash, init, mk_update_multi, nat_to_bytes_be, pad, pad0_length, update, update_multi
+
+pub mk_update_multi-append : (n m : ℕ) (h xs ys : List ℕ) → length xs ≡ 128 * n →
+    mk_update_multi (n + m) h (xs ++ ys) ≡ mk_update_multi m (mk_update_multi n h xs) ys
+mk_update_multi-append zero m h xs ys e =
+    let nil : xs ≡ [] = (length-eq-zero_iff xs).0 (omega e) in
+    let zm : zero + m ≡ m = omega in
+    ap (λ k. mk_update_multi k h (xs ++ ys)) zm ∙ ap (λ l. mk_update_multi m h (l ++ ys)) nil
+mk_update_multi-append (suc n) m h xs ys e =
+    let sm : suc n + m ≡ suc (n + m) = omega in
+    let tk : take 128 (xs ++ ys) ≡ take 128 xs = take-append_of_le 128 xs ys (omega e) in
+    let dr : drop 128 (xs ++ ys) ≡ drop 128 xs ++ ys = drop-append_of_le 128 xs ys (omega e) in
+    let ld : length (drop 128 xs) ≡ 128 * n = length-drop 128 xs ∙ omega e in
+    ap (λ k. mk_update_multi k h (xs ++ ys)) sm
+      ∙ ap₂ (λ a l. mk_update_multi (n + m) (update h a) l) tk dr
+      ∙ mk_update_multi-append n m (update h (take 128 xs)) (drop 128 xs) ys ld
+
+-- Blocks, then more data: `update_multi` of the whole is `update_multi` of the rest after
+-- `update_multi` of the blocks.
+pub update_multi-append : (h xs ys : List ℕ) → length xs % 128 ≡ 0 →
+    update_multi h (xs ++ ys) ≡ update_multi (update_multi h xs) ys
+update_multi-append h xs ys e =
+    let n = length xs / 128 in
+    let m = length ys / 128 in
+    let lx : length xs ≡ 128 * n = omega e in
+    let la : length (xs ++ ys) / 128 ≡ n + m = ap (λ l. l / 128) (length-append xs ys) ∙ omega e in
+    ap (λ k. mk_update_multi k h (xs ++ ys)) la ∙ mk_update_multi-append n m h xs ys lx
+
+-- One block.
+pub update_multi-one : (h blk : List ℕ) → length blk ≡ 128 → update_multi h blk ≡ update h blk
+update_multi-one h blk e =
+    let one : length blk / 128 ≡ 1 = omega e in
+    ap (λ k. mk_update_multi k h blk) one ∙ ap (update h) (take_of_length-le blk {i = 128} (omega e))
+
+-- Two blocks.
+pub update_multi-two : (h blk : List ℕ) → length blk ≡ 256 →
+    update_multi h blk ≡ update (update h (take 128 blk)) (take 128 (drop 128 blk))
+update_multi-two h blk e =
+    let two : length blk / 128 ≡ 2 = omega e in
+    ap (λ k. mk_update_multi k h blk) two
+
+-- The zeros of the padding, when the message ends with len bytes after a block boundary:
+-- one block to go if len + 17 ≤ 128, else two.
+pub pad0-one : (totlen len : ℕ) → len + 17 ≤ 128 → len ≤ totlen → (totlen - len) % 128 ≡ 0 →
+    pad0_length totlen ≡ 111 - len
+pad0-one totlen len le lt e = omega
+
+pub pad0-two : (totlen len : ℕ) → 128 < len + 17 → len ≤ 128 → len ≤ totlen → (totlen - len) % 128 ≡ 0 →
+    pad0_length totlen ≡ 239 - len
+pad0-two totlen len gt le lt e = omega
+
+pub length-nat_to_bytes_be : (n x : ℕ) → length (nat_to_bytes_be n x) ≡ n
+length-nat_to_bytes_be zero x = refl
+length-nat_to_bytes_be (suc n) x =
+    length-append (nat_to_bytes_be n (x / 256)) [ x % 256 ] ∙ ap (λ k. k + 1) (length-nat_to_bytes_be n (x / 256)) ∙ omega
+
+pub length-pad : (totlen : ℕ) → length (pad totlen) ≡ 1 + pad0_length totlen + 16
+length-pad totlen =
+    length-append [ 128 ] (replicate (pad0_length totlen) 0 ++ nat_to_bytes_be 16 (totlen * 8))
+      ∙ ap (λ k. 1 + k) (length-append (replicate (pad0_length totlen) 0) (nat_to_bytes_be 16 (totlen * 8)))
+      ∙ ap₂ (λ a c. 1 + (a + c)) (length-replicate (pad0_length totlen) 0) (length-nat_to_bytes_be 16 (totlen * 8))
+      ∙ omega
+
+-- The hash of a message, processed as its first k bytes (whole blocks) and then the rest with
+-- the padding: how the one-shot code and HMAC's inner hash run it.
+pub hash-split : (a : Alg) (msg : List ℕ) (k : ℕ) → k ≤ length msg → k % 128 ≡ 0 →
+    hash a msg ≡ finish_md a (update_multi (update_multi (init a) (take k msg)) (drop k msg ++ pad (length msg)))
+hash-split a msg k le e =
+    let lk : length (take k msg) % 128 ≡ 0 = omega (length-take_of_le k msg le, e) in
+    ap (λ m. finish_md a (update_multi (init a) (m ++ pad (length msg)))) (sym (take-append-drop k msg))
+      ∙ ap (λ m. finish_md a (update_multi (init a) m)) (append_assoc (take k msg) (drop k msg) (pad (length msg)))
+      ∙ ap (finish_md a) (update_multi-append (init a) (take k msg) (drop k msg ++ pad (length msg)) lk)
