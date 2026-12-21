@@ -1,12 +1,12 @@
 """Re-measures the SHA-256 planted bugs in a disposable copy (final review finding 3), one JSON
 line per bug: the revision, what `tools/b build //fips180 //sha2` said, and (for bugs in the
-code) what the tests said on a driver built there without proofs.
+code) what the tests said on a driver built there without proofs. From the repository's root:
 
-    git -C ../rattle-sha2 worktree add --detach ../rattle-sha2-plant sha256
-    cp user.bazelrc ../rattle-sha2-plant/
+    git worktree add --detach ../rattle-sha2-plant
+    cp user.bazelrc ../rattle-sha2-plant/ 2>/dev/null
     python3 -I tests/replant256.py ../rattle-sha2-plant results.jsonl M6 M7 …
 
-Run from this worktree: tests/mutations256.py refuses to write anywhere but the disposable copy.
+Run from this checkout: tests/mutations256.py refuses to write anywhere but the disposable copy.
 """
 import json
 import pathlib
@@ -27,7 +27,7 @@ def main():
     target = pathlib.Path(sys.argv[1]).resolve()
     out = pathlib.Path(sys.argv[2])
     if target == ROOT:
-        raise SystemExit("the disposable copy must not be this worktree")
+        raise SystemExit("the disposable copy must not be this checkout")
     rev = subprocess.run(["git", "-C", str(target), "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
     for bug in sys.argv[3:]:
         run(["git", "checkout", "--", "."], target)

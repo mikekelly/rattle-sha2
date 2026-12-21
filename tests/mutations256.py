@@ -1,9 +1,9 @@
 """The planted bugs of docs/PROOFS.md for SHA-256, as exact patches, applied to a DISPOSABLE copy
-of the repository (CONVENTIONS.md; rattle-jose builds read this worktree, so it is never
-planted); the shared checkout is refused:
+of the repository (other repositories may build against this checkout, so it is never planted);
+the shared checkout is refused. From the repository's root:
 
-    git -C ../rattle-sha2 worktree add --detach ../rattle-sha2-plant sha256
-    cp user.bazelrc tools/b ../rattle-sha2-plant/ 2>/dev/null
+    git worktree add --detach ../rattle-sha2-plant
+    cp user.bazelrc ../rattle-sha2-plant/ 2>/dev/null
     python3 -I tests/mutations256.py N ../rattle-sha2-plant
     (cd ../rattle-sha2-plant && tools/b build //fips180 //sha2)   # must fail: record what refuses it
     # what the tests alone notice: `python3 -I tests/mutations256.py unproved ../rattle-sha2-plant`
@@ -11,15 +11,15 @@ planted); the shared checkout is refused:
     # //cli:sha2cli there and run tests/cavp.py, acvp.py, differential.py (seeds 1 and 2) and
     # protocol.py on its bazel-bin/cli/sha2cli
     (cd ../rattle-sha2-plant && tools/b clean --expunge && bazel shutdown)
-    git -C ../rattle-sha2 worktree remove --force ../rattle-sha2-plant
+    git worktree remove --force ../rattle-sha2-plant
 
 Each replacement must match exactly once, or nothing is written. Every bug is expected to fail
 `tools/b build //fips180 //sha2`: M10 (in the twin) through the KATs of
 fips180/lemmas/Kats256.antt, the others through a goal of sha2.
 
-(Historical note: this campaign was first measured in place in this worktree under a marker file,
-before the disposable-copy rule was enforced here; every bug was re-measured in a disposable copy
-on 20 Dec 2026 for the final review, recorded in docs/PROOFS.md.)
+(Historical note: this campaign was first measured in place in the working checkout under a marker
+file, before the disposable-copy rule was enforced here; every bug was re-measured in a disposable
+copy on 20 Dec 2026 for the final review, recorded in docs/PROOFS.md.)
 """
 
 import pathlib
