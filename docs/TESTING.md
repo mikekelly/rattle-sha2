@@ -77,25 +77,43 @@ these.
 
 ### SHA-384, SHA-512 and HMAC
 
-Planted bugs, by hand (the patches are not in this repository), each in the code alone. Each one
-made `bazel build //sha2` fail. Built without proofs (by a temporary `proved = False` target of
-the driver, not kept), each also failed some of the tests:
+These seven bugs were first planted by hand, each in the code alone; they are now exact patches
+in `tests/mutations.py` (labels K79 to SCHED), applied only to a disposable copy.
+`tests/replant.py` re-measured them on 21 December 2026 in a disposable worktree at `bd1ff57`
+(the code of `917a2f2`), with each Bazel command through the CPU lock: each fails
+`tools/b build //fips180 //sha2`, and, built there without proofs (`proved = False` on
+`//cli:sha2cli`, in the copy only), each also fails some of the tests. The raw results, one
+JSON line per bug with SHA-256's below, are in [plants-remeasured.jsonl](plants-remeasured.jsonl).
+To rerun:
 
-| Bug | Refused by the proofs in | Tests that failed |
+```sh
+git worktree add --detach ../rattle-sha2-plant && cp user.bazelrc ../rattle-sha2-plant/
+python3 -I tests/replant.py ../rattle-sha2-plant results.jsonl K79 SIGMA1 PAD STREAM HMACKEY H7 SCHED
+```
+
+The counts are of requests that agree (CAVP of 1,835, ACVP of 4,777, Wycheproof's tests that
+pass of 348, RFC 4231 of 14, differential of 8,000 per seed); SHA-256's requests are
+unaffected by these bugs and still agree.
+
+| Bug | Refused by the proofs in | Tests on the driver built without proofs |
 |---|---|---|
-| The constant K_79 changed in its last digit | `Block.antt` (the code's K is no longer the twin's) | all six: every hash and MAC is wrong (Wycheproof's invalid tests still pass, since a wrong MAC differs from their modified tags) |
-| Σ1's ROTR^14 made ROTR^15 (`e0 << 49 \| e0 >> 15`) | `Round.antt` | all six, as for K_79 |
-| A padding length: one block when len + 16 ≤ 128, so that a message whose last block holds 112 bytes has its 0x80 overwritten by the length | `Last.antt` | CAVP (8 requests), ACVP (28), Wycheproof (4), differential (320); RFC 4231 and protocol passed |
-| A streaming off-by-one: `update` tests `chunk_len < 128 - sz` for a piece that fits the buffer, so a piece that exactly fills a partly full buffer goes to the third case, which processes the buffer at once, and `digest` processes it again | `Stream.antt` | CAVP (2), ACVP (21), differential (154); Wycheproof and RFC 4231 passed, as they do not stream, and so did the protocol test, which streams only a few bytes |
-| HMAC's key padding: `key_len < 128` in HMAC-SHA-384, so that a key of exactly 128 bytes is hashed | `Hmac.antt` | CAVP (60), ACVP (75), differential (43); Wycheproof and RFC 4231 passed: none of their HMAC-SHA-384 keys is 128 bytes |
-| SHA-512's H_7^(0) changed in its last digit | `sha512_init`'s goal, left open | every SHA-512 and HMAC-SHA-512 request, in all six |
-| The message schedule reading W_{t−6} for W_{t−7} | `Schedule.antt` | all six, as for K_79 |
+| K79: the constant K_79 changed in its last digit | `hacl-sha512_update-loop-i0-preserved` (`Block.antt:53`: the code's K is no longer the twin's) | every SHA-384, SHA-512 and HMAC request fails: CAVP 130, ACVP 513, Wycheproof 216 (its invalid tests still pass, since a wrong MAC differs from their modified tags), RFC 4231 0, differential 4,000 and 4,000, protocol 128 failures |
+| SIGMA1: Σ1's ROTR^14 made ROTR^15 (`e0 << 49 \| e0 >> 15`) | `hacl-shuffle_core-returns` (`Round.antt:24`) | as K79 |
+| PAD: a padding length, one block when len + 16 ≤ 128, so that a message whose last block holds 112 bytes has its 0x80 overwritten by the length | `hacl-sha512_update_last-returns` (`Last.antt:85`: `omega` finds len = 112 with one block) | CAVP 1,827, ACVP 4,749, Wycheproof 344, differential 7,680 and 7,693; RFC 4231 and protocol pass |
+| STREAM: `update` tests `chunk_len < 128 - sz` for a piece that fits the buffer, so a piece that exactly fills a partly full buffer goes to the third case, which processes the buffer at once, and `digest` processes it again | `hacl-update_384_512-returns-clause-absorbs` (`Stream.antt:209`: `omega` finds a piece of 128 bytes) | CAVP 1,833, ACVP 4,756, differential 7,846 and 7,817; Wycheproof, RFC 4231 and protocol pass, as they do not stream or stream only a few bytes |
+| HMACKEY: HMAC-SHA-384's key padding `key_len < 128`, so that a key of exactly 128 bytes is hashed | `hmac-compute_sha2_384-returns` (`Hmac.antt:57`: the branch its answer names is gone) | CAVP 1,775, ACVP 4,702, differential 7,957 and 7,973; Wycheproof, RFC 4231 and protocol pass: none of their HMAC-SHA-384 keys is 128 bytes |
+| H7: SHA-512's H_7^(0) changed in its last digit | `hacl-sha512_init`, goal `returns` left open | every SHA-512 and HMAC-SHA-512 request: CAVP 945, ACVP 1,753, Wycheproof 282, RFC 4231 7, differential 5,982 and 6,014, protocol 2 failures |
+| SCHED: the message schedule reading W_{t−6} for W_{t−7} | `hacl-ws_next-loop-i0-preserved` (`Schedule.antt:22`: 9 expected, 10 found) | as K79 |
+
+The first, by-hand measurement found the same: every bug refused by the proofs, and the same
+tests failing.
 
 ### SHA-256
 
-SHA-256's planted bugs are in `tests/mutations256.py`, as exact patches applied only to a
-disposable copy (`tests/replant256.py` re-measures them all), and recorded with what caught each
-in [docs/PROOFS.md](PROOFS.md): seven in the code, each refused by the proofs;
+SHA-256's planted bugs are in `tests/mutations.py` (M6 to M12), as exact patches applied only to
+a disposable copy (`tests/replant.py` re-measures them all), and recorded with what caught each
+in [docs/PROOFS.md](PROOFS.md); the re-measurement of 21 December 2026 at `bd1ff57` gave the same
+results as the one recorded there: seven in the code, each refused by the proofs;
 six of them also failed the tests (a changed K_63 or H_7^(0), Σ1's ROTR^6 made ROTR^7, the
 schedule's W_{t−7} read as W_{t−6} and the length in bytes failed every SHA-256 request but,
 for the last, the empty message; a one-block padding at 56 bytes failed 2 CAVP, 4 ACVP and

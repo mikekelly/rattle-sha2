@@ -4,7 +4,7 @@ the code) what the tests said on a driver built there without proofs. From the r
 
     git worktree add --detach ../rattle-sha2-plant
     cp user.bazelrc ../rattle-sha2-plant/ 2>/dev/null
-    python3 -I tests/replant.py ../rattle-sha2-plant results.jsonl M6 M7 … K79 …
+    python3 -I tests/replant.py ../rattle-sha2-plant results.jsonl M6 M7 … K79 …   # whole logs in results.jsonl.logs/
 
 Run from this checkout: tests/mutations.py refuses to write anywhere but the disposable copy.
 With RATTLE_CPUS set, each Bazel command goes through tools/b's CPU lock on its own. (This
@@ -30,6 +30,8 @@ def run(cmd, cwd, timeout=21600):
 def main():
     target = pathlib.Path(sys.argv[1]).resolve()
     out = pathlib.Path(sys.argv[2])
+    logs = pathlib.Path(str(out) + ".logs")   # each proof build's whole output, beside OUT
+    logs.mkdir(exist_ok=True)
     if target == ROOT:
         raise SystemExit("the disposable copy must not be this checkout")
     rev = subprocess.run(["git", "-C", str(target), "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
@@ -41,7 +43,9 @@ def main():
             continue
         start = time.time()
         rc, text = run(["tools/b", "build", "//fips180", "//sha2"], target)
-        keep = [l.strip() for l in text.splitlines() if l.startswith("error") or l.lstrip().startswith("goal ")][:4]
+        (logs / ("%s.log" % bug)).write_text(text)
+        keep = [l.strip()[:300] for l in text.splitlines()
+                if l.startswith("error") or l.lstrip().startswith("--> ") or l.lstrip().startswith("goal ")][:6]
         rec = {"bug": bug, "rev": rev, "applied": True, "proof_build_rc": rc, "proof_refusal": keep,
                "proof_build_seconds": round(time.time() - start)}
         if bug not in TWIN_ONLY:

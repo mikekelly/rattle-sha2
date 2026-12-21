@@ -43,12 +43,31 @@ and the exit status is then not 0. What each test covers, and its counts, are in
 
 ## Build times
 
-Before SHA-256 was added, from a clean output tree, `bazel build //...` took from 3 min 29 s to 4 min 41 s over three runs,
-with eight Bazel jobs on a development machine shared with other work, nearly all of it checking
-the proofs of Rattle's standard library. The checks of the crates here took about 70 s of
-that: 46 s for `sha2`'s theorem and 6 s for its contracts and typing, 6 s for `fips180`, its
-KATs included (2.4 s for its theorem, which runs the KATs, and 3.6 s for its contracts and
-typing), and 10 s for the driver's theorem and verdict.
+**With SHA-256, four jobs (21 December 2026, at `bd1ff57`, whose code is that of `917a2f2`).** From
+a new output base, with `--jobs=4` on six cores of a machine shared with other work, and with
+Rattle's standard library (`core`, `std`) taken from a Bazel disk cache rather than proved
+again, `bazel build //...` took 45 s. Bazel's profile (`--profile`) gives the checks of the
+crates here, all run in this build: 32.3 s for `sha2`'s theorem, 0.6 s for its contracts and
+0.9 s for its typing; 1.7 s for `fips180`, its KATs included (0.5 s for its theorem, which runs
+the KATs, 0.7 s for its contracts and 0.5 s for its typing); and 8.8 s for the driver (2.3 s
+for its theorem, 6.5 s for its verdict). A build that also proves the standard library was not
+measured again: it needs about 11 GB of memory for `core` and `std` and is shared across
+repositories by the disk cache.
+
+**Before SHA-256 was added (historical, eight jobs).** From a clean output tree, `bazel build
+//...` took from 3 min 29 s to 4 min 41 s over three runs, with eight Bazel jobs on a
+development machine shared with other work, nearly all of it checking the proofs of Rattle's
+standard library. The checks of the crates here took about 70 s of that: 46 s for `sha2`'s
+theorem and 6 s for its contracts and typing, 6 s for `fips180`, its KATs included (2.4 s for
+its theorem, which runs the KATs, and 3.6 s for its contracts and typing), and 10 s for the
+driver's theorem and verdict.
+
+**The driver.** `bazel-bin/cli/sha2cli` built at `bd1ff57` has SHA-256
+`80a9a930af1a0bb8a9914d8de465de91c467f46708c95fedd0e8b84b327bc831`; the code has not changed
+since `917a2f2`, the commit that rattle-jose and rattle-cat pin (only comments in `MODULE.bazel`
+and `sha2/BUILD.bazel` differ). On that driver every test passed: CAVP 1,835 of 1,835, ACVP
+4,777 of 4,777 (the eight LDT tests skipped without `--ldt`), Wycheproof 348 of 348, RFC 4231
+14 of 14, differential 8,000 of 8,000 for seeds 1 and 2, and the protocol test with 0 failures.
 
 ## Local settings and the optional wrapper
 
@@ -77,7 +96,7 @@ it like any other file.
 | `sha2/specs/Code.antt` | What the internal contracts name beyond the twin: HACL*'s `ws_next`, the window of the schedule, and `absorbed`, what a streaming state holds; `Code256.antt`, the same for SHA-256 |
 | `sha2/proofs/` | The proofs: answers to goals in `Round.antt`, `Schedule.antt`, `Block.antt`, `Last.antt`, `Hash.antt`, `Hmac.antt` and `Stream.antt`, and for SHA-256 `Round256.antt`, `Schedule256.antt`, `Block256.antt`, `Last256.antt` and `Hash256.antt`; loop invariants in `Invariants.antt`; the other files are lemmas that cite no goal |
 | `cli/` | The test driver: a proved whole program with `sha2`, whose executable, the one that the tests run, refines its MIR. Its line protocol is at the top of `cli/src/main.rt` |
-| `tests/` | The tests ([TESTING.md](TESTING.md)), and SHA-256's planted bugs as patches (`mutations256.py`, `replant256.py`) |
+| `tests/` | The tests ([TESTING.md](TESTING.md)), and the planted bugs as exact patches (`mutations.py`, `replant.py`) |
 | `testdata/` | NIST's CAVP and ACVP vectors and Wycheproof's, pinned ([SOURCES.md](../SOURCES.md)) |
 | `third_party/` | The sources: libcrux's Rust, HACL*'s F* specifications, and the licences |
 | `tools/` | The reader of NIST's .rsp files, the generator of `fips180/lemmas/Kats.antt` and `Kats256.antt`, and `b`, an optional build wrapper (above) |
