@@ -1,4 +1,4 @@
-"""rattle-sha2: SHA-384, SHA-512 and HMAC (FIPS 180-4, RFC 2104) in Rattle, ported from HACL*."""
+"""rattle-sha2: SHA-256 (one-shot), SHA-384, SHA-512 and HMAC-SHA-384/512 (FIPS 180-4, RFC 2104) in Rattle, ported from HACL*."""
 
 # The Rust toolchain settings below are copied from Rattle's rattle/MODULE.bazel, which is
 # Copyright 2026 Anthropic PBC, SPDX-License-Identifier: Apache-2.0 (see NOTICE).

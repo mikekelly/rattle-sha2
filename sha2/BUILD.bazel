@@ -1,6 +1,6 @@
 load("@rattle//bazel:rules.bzl", "rattle_library")
 
-# SHA-384, SHA-512 and HMAC over them, ported from HACL*'s SHA-2 and HMAC (as libcrux ships
+# One-shot SHA-256, and SHA-384, SHA-512 and HMAC over them, ported from HACL*'s SHA-2 and HMAC (as libcrux ships
 # them), with their contracts proved against the twin in //fips180.
 rattle_library(
     name = "sha2",
