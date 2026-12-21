@@ -1,7 +1,8 @@
 # SHA-256: proofs and planted bugs
 
 What `sha2::sha256` rests on, and the bugs planted to check that its contract and its tests
-are not vacuous. (SHA-384, SHA-512 and HMAC's planted bugs are in the README's table.)
+are not vacuous. (SHA-384, SHA-512 and HMAC's planted bugs are in
+[TESTING.md](TESTING.md#planted-bugs).)
 
 ## The proof
 
@@ -38,8 +39,8 @@ proof can see.
 
 **Re-measured in a disposable copy (20 December 2026, 22:58 UTC; final review finding 3).** Every
 bug below was applied by `python3 -I tests/mutations256.py N ../rattle-sha2-plant` to a disposable
-worktree of branch `sha256` at `1c948a0` (`git -C ../rattle-sha2 worktree add --detach
-../rattle-sha2-plant sha256`), never to this worktree, by `tests/replant256.py`; checked there by
+worktree at commit `1c948a0` (`git worktree add --detach ../rattle-sha2-plant`), never to the
+working checkout, by `tests/replant256.py`; checked there by
 `tools/b build //fips180 //sha2`; then, with `proved = False` on `//cli:sha2cli` in the copy only,
 tested by `tests/cavp.py`, `acvp.py`, `differential.py` (seeds 1 and 2) and `protocol.py`; the
 copy and its output base were removed afterwards. The outcomes agree with the first measurement:
@@ -57,8 +58,8 @@ every bug fails the proof build, the same six code bugs fail the tests, and M9b 
 | M12 | fails (9 expected, 10 found) | 1,705 / 4,264 | 4,000 / 4,000 | 1 failure |
 
 **First measurement (historical).** The table below records the first campaign, made the same day
-in place in this worktree with the marker file `PLANTING` present (rattle-jose's builds read this
-worktree), before the disposable-copy rule was enforced here: applied by
+in place in the working checkout with the marker file `PLANTING` present (other repositories
+build against that checkout), before the disposable-copy rule was enforced here: applied by
 `python3 -I tests/mutations256.py N`, checked by `tools/b build --keep_going //fips180 //sha2`,
 then, with `proved = False` added to `//cli:sha2cli` (never committed), tested by
 `tests/cavp.py`, `acvp.py`, `protocol.py` and `differential.py` (4,000 requests and 4,000 SHA-256
@@ -76,5 +77,5 @@ neither.
 | M12, the message schedule reading W_{t−6} for W_{t−7} (`(i0 + 10) % 16` for `(i0 + 9) % 16`) | `sha2/src/hacl256.rt`, `ws_next` | **proof**: `Schedule256.antt:23` (9 expected, 10 found); **tests**: as M6 |
 | M10, the twin's `k224_256` entry K_63 changed (0xc67178f2 made 0xc67178f3), the code unchanged | `fips180/specs/Sha256.antt` | **KATs**: all nine theorems of `fips180/lemmas/Kats256.antt` refused by the kernel (`bazel build //fips180` fails, so `//sha2` is not reached). The tests do not apply: the code is unchanged. |
 
-The labels are those of `tests/mutations256.py`; M6 is the plan's mandatory "a SHA-256 round
-constant changed".
+The labels are those of `tests/mutations256.py`; M6 is the mandatory planted bug of this
+work's plan, "a SHA-256 round constant changed".
